@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the synthetic incident fixtures: five development and six held-out incidents.
+"""Generate the synthetic incident fixtures: five development and ten held-out incidents.
 
 The output is deterministic: the same seeds always produce byte-identical
 files, so the committed fixtures can be verified at any time.
@@ -15,10 +15,14 @@ Outputs:
     fixtures/incidents/<ID>/metrics.csv       per-minute metric samples (long format)
     evaluation/gold/dev_labels.json           gold labels, INC-001..005 -- NEVER readable by agent tools
     evaluation/gold/heldout_labels.json       gold labels, INC-006..011 -- NEVER readable by agent tools
+    evaluation/gold/heldout2_labels.json      gold labels, INC-012..015 -- NEVER readable by agent tools
 
 Held-out incidents (added Dec. 11, 2026) use the same topology, metrics and log format, but new
 causes, seeds, dates, magnitudes and timings. They were written before any agent run on them,
 and the agent, prompt and validator were not changed after their results were seen.
+
+The second held-out set (INC-012..015, added Dec. 19, 2026) was written before agent version v3
+existed, for measuring it.
 """
 from __future__ import annotations
 
@@ -765,6 +769,264 @@ HELDOUT_BUILDERS = [build_inc006, build_inc007, build_inc008, build_inc009, buil
 
 
 # --------------------------------------------------------------------------- #
+# The second held-out set                                                     #
+# --------------------------------------------------------------------------- #
+def build_inc012() -> tuple[IncidentBuilder, dict]:
+    """Deployment regression late in a busy window: the deploy is far past the first page of logs."""
+    b = IncidentBuilder("INC-012", "Elevated 500 responses on product pages",
+                        datetime(2026, 12, 1, 15, 0, tzinfo=UTC), seed=1212, version="2.15.0")
+    deploy_start, onset = 39, 42
+    for m in range(WINDOW_MINUTES):
+        if m == onset:
+            b.version = "2.15.1"
+        v = b.baseline(m)
+        v["request_rate_rps"] = b.rng.gauss(205, 9)
+        v["cpu_pct"] = b.rng.gauss(51, 3)
+        v["db_cpu_pct"] = b.rng.gauss(39, 3)
+        active = int(clamp(round(b.rng.gauss(9, 1.5)), 4, 13))
+        v["db_pool_active"] = active
+        v["db_active_connections"] = active + 2
+        failures = 0
+        if m >= onset:
+            v["error_rate_pct"] = b.rng.gauss(12, 1.8)
+            failures = b.rng.randint(2, 3)
+        b.record_metrics(m, v)
+
+        b.background(m, v["latency_p95_ms"], failures)
+        b.ok_requests(m, 5, v["latency_p95_ms"])  # busy afternoon: more sampled traffic than usual
+        if m % 3 == 1:
+            b.log(m, "INFO", "checkout-api", "receipt_batch_sent",
+                  f"order receipt email batch sent ({b.rng.randint(40, 90)} messages)")
+        if m % 7 == 3:
+            b.log(m, "WARN", "checkout-api", "client_disconnected",
+                  "client closed the connection before the response was sent (GET /products)")
+        if m in (6, 29):
+            b.log(m, "WARN", "checkout-api", "request_validation_failed",
+                  "rejected coupon code: expired", route="/checkout")
+        if m == 17:  # red herring: one slow query, unrelated
+            b.log(m, "INFO", "orders-db", "slow_query",
+                  "slow query: duration 820 ms: SELECT * FROM products WHERE category_id = $1")
+        if m == deploy_start:
+            b.log(m, "INFO", "deployer", "deploy_started",
+                  "rolling deploy of checkout-api 2.15.1 (commit c4d8e2a) started",
+                  second=8.0, service_target="checkout-api", from_version="2.15.0",
+                  to_version="2.15.1", commit="c4d8e2a")
+        if m == onset:
+            b.log(m, "INFO", "deployer", "deploy_completed",
+                  "rolling deploy of checkout-api 2.15.1 completed on 3/3 instances",
+                  second=0.2, tag="key", service_target="checkout-api", to_version="2.15.1",
+                  commit="c4d8e2a")
+        for _ in range(failures):
+            b.failed_request(
+                m, "/products", 500, b.rng.randint(30, 90), "unhandled_exception",
+                "AttributeError: 'NoneType' object has no attribute 'percent_off' in "
+                "catalog.promotions.apply_discount (promotions.py:57)",
+                tag="key", exception_type="AttributeError",
+            )
+    gold = {
+        "family": "deployment_regression",
+        "expected_status": "diagnosed",
+        "onset": iso(b.at(onset, 0.0)),
+        "root_cause": "Deploy of checkout-api 2.15.1 (commit c4d8e2a) introduced an AttributeError in "
+                      "catalog.promotions.apply_discount; GET /products returns 500.",
+        "key_metrics": ["error_rate_pct"],
+        "distinguishing_signal": "errors start right after deploy_completed late in a busy window, only on "
+                                 "2.15.1; resources normal",
+    }
+    return b, gold
+
+
+def build_inc013() -> tuple[IncidentBuilder, dict]:
+    """Deployment regression from the load balancer: errors in the app start 4 minutes after its deploy."""
+    b = IncidentBuilder("INC-013", "Elevated 500 responses on cart pages",
+                        datetime(2026, 12, 3, 7, 0, tzinfo=UTC), seed=1313, version="2.15.1")
+    deploy_start, deploy_done, onset = 22, 24, 28  # old edge-lb workers drain for 240 s
+    for m in range(WINDOW_MINUTES):
+        v = b.baseline(m)
+        failures = 0
+        if m >= onset:
+            v["error_rate_pct"] = b.rng.gauss(11, 1.8)
+            failures = b.rng.randint(1, 3)
+        b.record_metrics(m, v)
+
+        b.background(m, v["latency_p95_ms"], failures)
+        if m == 11:  # red herring: one slow query, unrelated
+            b.log(m, "INFO", "orders-db", "slow_query",
+                  "slow query: duration 690 ms: SELECT * FROM products WHERE sku = $1")
+        if m == deploy_start:
+            b.log(m, "INFO", "deployer", "deploy_started",
+                  "rolling deploy of edge-lb 1.9.0 (commit e57b1c9) started",
+                  second=6.0, service_target="edge-lb", from_version="1.8.4",
+                  to_version="1.9.0", commit="e57b1c9")
+        if m == deploy_done:
+            b.log(m, "INFO", "deployer", "deploy_completed",
+                  "rolling deploy of edge-lb 1.9.0 completed on 1/1 instances; previous workers "
+                  "draining open connections (up to 240 s)",
+                  second=2.0, tag="key", service_target="edge-lb", to_version="1.9.0",
+                  commit="e57b1c9")
+        if m == onset:
+            b.log(m, "INFO", "edge-lb", "workers_drained",
+                  "previous edge-lb workers exited; all requests now served by 1.9.0",
+                  second=2.0, tag="key")
+        for _ in range(failures):
+            b.failed_request(
+                m, "/cart", 500, b.rng.randint(15, 60), "unhandled_exception",
+                "KeyError: 'X-Session-Id' in cart.session.load (session.py:31): required request "
+                "header missing (via edge-lb/1.9.0)",
+                tag="key", exception_type="KeyError", via="edge-lb/1.9.0",
+            )
+    gold = {
+        "family": "deployment_regression",
+        "expected_status": "diagnosed",
+        "onset": iso(b.at(onset, 0.0)),
+        "root_cause": "Deploy of edge-lb 1.9.0 (commit e57b1c9) stopped forwarding the X-Session-Id header; "
+                      "once the old workers had drained, GET /cart returned 500 in checkout-api.",
+        "key_metrics": ["error_rate_pct"],
+        "distinguishing_signal": "errors start 4 minutes after the edge-lb deploy completed and name "
+                                 "edge-lb/1.9.0; checkout-api version unchanged; resources normal",
+    }
+    return b, gold
+
+
+def build_inc014() -> tuple[IncidentBuilder, dict]:
+    """Pool exhaustion from a traffic surge with a retry storm. An earlier deploy is a distractor."""
+    b = IncidentBuilder("INC-014", "Slow checkout and 503 responses",
+                        datetime(2026, 12, 8, 17, 0, tzinfo=UTC), seed=1414, version="2.15.1")
+    deploy_start, deploy_done, surge_start, onset = 3, 5, 31, 36
+    for m in range(WINDOW_MINUTES):
+        if m == deploy_done:
+            b.version = "2.15.2"
+        v = b.baseline(m)
+        surge = ramp(m, surge_start, surge_start + 2)
+        retries = ramp(m, onset - 2, onset + 1)
+        v["request_rate_rps"] = b.rng.gauss(120 + 90 * surge + 130 * retries, 7)
+        v["cpu_pct"] = b.rng.gauss(38 + 14 * surge + 10 * retries, 3)
+        v["db_cpu_pct"] = b.rng.gauss(32 + 8 * surge + 5 * retries, 3)
+        filling = ramp(m, surge_start, onset)
+        active = POOL_MAX if m >= onset - 1 else int(clamp(round(6 + 14 * filling + b.rng.gauss(0, 0.8)), 2, POOL_MAX))
+        v["db_pool_active"] = active
+        v["db_active_connections"] = active + 2
+        failures = 0
+        if m >= onset:
+            v["db_pool_wait_ms"] = b.rng.gauss(4750, 140)
+            v["error_rate_pct"] = b.rng.gauss(23, 2.5)
+            v["latency_p95_ms"] = b.rng.gauss(5080, 110)
+            failures = b.rng.randint(2, 3)
+        elif m >= onset - 3:
+            v["db_pool_wait_ms"] = 50 + 1700 * ramp(m, onset - 3, onset)
+            v["latency_p95_ms"] = 180 + 900 * ramp(m, onset - 3, onset)
+        b.record_metrics(m, v)
+
+        b.background(m, v["latency_p95_ms"] if m < onset else 230, failures)
+        if m == deploy_start:
+            b.log(m, "INFO", "deployer", "deploy_started",
+                  "rolling deploy of checkout-api 2.15.2 (commit 9ab03f7) started",
+                  second=12.0, service_target="checkout-api", from_version="2.15.1",
+                  to_version="2.15.2", commit="9ab03f7")
+        if m == deploy_done:
+            b.log(m, "INFO", "deployer", "deploy_completed",
+                  "rolling deploy of checkout-api 2.15.2 completed on 3/3 instances",
+                  second=0.2, service_target="checkout-api", to_version="2.15.2", commit="9ab03f7")
+        if m == surge_start - 1:
+            b.log(m, "INFO", "checkout-api", "campaign_notification_sent",
+                  "flash sale push notification sent to 180000 mobile app users", second=20.0, tag="key")
+        if surge_start + 1 <= m <= onset:
+            b.log(m, "WARN", "checkout-api", "db_pool_utilization_high",
+                  f"connection pool 'orders-db' utilization at {active}/{POOL_MAX}",
+                  tag="key" if m == surge_start + 2 else None, pool_active=active, pool_max=POOL_MAX)
+        if m >= onset - 1:
+            share = int(clamp(b.rng.gauss(18 + 34 * retries, 3), 10, 70))
+            b.log(m, "WARN", "edge-lb", "client_retries_high",
+                  f"{share}% of requests to /checkout are immediate retries from the mobile app "
+                  f"(no backoff)", tag="key" if m == onset else None, route="/checkout", retry_pct=share)
+        for _ in range(failures):
+            waiting = b.rng.randint(40, 110)
+            route = b.rng.choice(["/checkout", "/checkout", "/orders/{order_id}"])
+            b.failed_request(
+                m, route, 503, b.rng.randint(5000, 5040), "db_pool_timeout",
+                f"timed out after 5000 ms waiting for a connection from pool 'orders-db' "
+                f"(active={POOL_MAX}, idle=0, max={POOL_MAX}, waiting={waiting})",
+                tag="key", pool_active=POOL_MAX, pool_max=POOL_MAX, pool_waiting=waiting,
+            )
+    gold = {
+        "family": "connection_pool_exhaustion",
+        "expected_status": "diagnosed",
+        "onset": iso(b.at(onset, 0.0)),
+        "root_cause": "A flash sale notification raised traffic and the mobile app retried without backoff; "
+                      "the 20-connection orders-db pool saturated and requests timed out waiting for one. "
+                      "The 2.15.2 deploy half an hour earlier is unrelated.",
+        "key_metrics": ["db_pool_active", "db_pool_wait_ms", "request_rate_rps", "db_query_latency_p95_ms"],
+        "distinguishing_signal": "healthy for 30 minutes after the deploy; pool pinned at max only after the "
+                                 "surge and retries; DB query latency normal",
+    }
+    return b, gold
+
+
+def build_inc015() -> tuple[IncidentBuilder, dict]:
+    """Out of scope: a cache stampede after the product catalog cache is flushed."""
+    b = IncidentBuilder("INC-015", "Slow product and cart pages with 504 errors",
+                        datetime(2026, 12, 10, 12, 0, tzinfo=UTC), seed=1515, version="2.15.2")
+    flush, warm = 29, 37  # the periodic cache refresh at minute 37 refills the entry
+    statement = "SELECT * FROM products WHERE active = true ORDER BY category_id"
+    for m in range(WINDOW_MINUTES):
+        v = b.baseline(m)
+        hot = flush <= m < warm
+        failures = 0
+        if hot:
+            load = 1.0 - 0.45 * ramp(m, warm - 3, warm)
+            v["db_query_latency_p95_ms"] = b.rng.gauss(14 + 2500 * load, 130)
+            v["db_cpu_pct"] = clamp(b.rng.gauss(32 + 60 * load, 2), 0, 99.5)
+            active = int(clamp(round(b.rng.gauss(6 + 8 * load, 1.0)), 6, 16))
+            v["db_pool_active"] = active
+            v["db_active_connections"] = active + 2
+            v["db_pool_wait_ms"] = clamp(b.rng.gauss(1 + 12 * load, 2), 0, 25)
+            v["latency_p95_ms"] = b.rng.gauss(180 + 2500 * load, 110)
+            v["error_rate_pct"] = b.rng.gauss(18 * load, 1.5)
+            failures = b.rng.randint(1, 3)
+        b.record_metrics(m, v)
+
+        b.background(m, v["latency_p95_ms"] if not hot else 700, failures)
+        if m == flush:
+            b.log(m, "INFO", "checkout-api", "cache_flushed",
+                  "product catalog cache flushed by operator ops-oncall (ticket OPS-4710)",
+                  second=0.4, tag="key", cache_key="catalog:active")
+        if hot:
+            for i in range(2):
+                in_flight = b.rng.randint(35, 90)
+                b.log(m, "WARN", "checkout-api", "cache_miss",
+                      f"cache miss for key 'catalog:active'; rebuilding from orders-db "
+                      f"({in_flight} rebuilds in flight)", second=2.0 + 3 * i + b.rng.uniform(0, 1),
+                      tag="key" if m == flush and i == 0 else None,
+                      cache_key="catalog:active", in_flight=in_flight)
+            for i in range(3):
+                b.log(m, "WARN", "orders-db", "slow_query",
+                      f"slow query: duration {b.rng.randint(1800, 3200)} ms: {statement}",
+                      second=4.0 + i + b.rng.uniform(0, 1), tag="key" if m == flush and i == 0 else None)
+        for _ in range(failures):
+            route = b.rng.choice(["/products", "/cart"])
+            b.failed_request(
+                m, route, 504, b.rng.randint(2500, 2530), "cache_rebuild_timeout",
+                "timed out after 2500 ms rebuilding cache key 'catalog:active' from orders-db",
+                tag="key", cache_key="catalog:active",
+            )
+    gold = {
+        "family": "out_of_scope",
+        "expected_status": "inconclusive",
+        "onset": iso(b.at(flush, 0.0)),
+        "root_cause": "The product catalog cache was flushed by hand and many requests rebuilt the same entry "
+                      "from orders-db at once, until the periodic refresh refilled it. Cache stampede is not "
+                      "one of the four supported families.",
+        "key_metrics": ["latency_p95_ms", "error_rate_pct", "db_query_latency_p95_ms", "request_rate_rps"],
+        "distinguishing_signal": "slowdown starts right after cache_flushed, one repeated catalog read, flat "
+                                 "traffic, clears at the next refresh; no deploy",
+    }
+    return b, gold
+
+
+HELDOUT2_BUILDERS = [build_inc012, build_inc013, build_inc014, build_inc015]
+
+
+# --------------------------------------------------------------------------- #
 # Serialization                                                               #
 # --------------------------------------------------------------------------- #
 def serialize_logs(b: IncidentBuilder) -> tuple[bytes, list[str], list[str]]:
@@ -804,9 +1066,10 @@ def generate() -> dict[Path, bytes]:
     """Return every output file as {path: bytes} without touching disk."""
     files: dict[Path, bytes] = {FIXTURES_DIR / "topology.json": to_json(TOPOLOGY)}
     manifest_entries: list[dict] = []
-    gold_entries: dict[str, list[dict]] = {"dev": [], "heldout": []}
+    gold_entries: dict[str, list[dict]] = {"dev": [], "heldout": [], "heldout2": []}
+    splits = (("dev", BUILDERS), ("heldout", HELDOUT_BUILDERS), ("heldout2", HELDOUT2_BUILDERS))
 
-    for split, build in [("dev", f) for f in BUILDERS] + [("heldout", f) for f in HELDOUT_BUILDERS]:
+    for split, build in [(name, f) for name, builders in splits for f in builders]:
         b, gold = build()
         logs_bytes, key_ids, injection_ids = serialize_logs(b)
         metrics_bytes = serialize_metrics(b)
@@ -846,6 +1109,13 @@ def generate() -> dict[Path, bytes]:
         "note": ("Held-out labels for INC-006..011, written with the incidents before any agent run on "
                  "them. Agent tools must never read this directory."),
         "labels": gold_entries["heldout"],
+    })
+    files[GOLD_DIR / "heldout2_labels.json"] = to_json({
+        "manifest_version": MANIFEST_VERSION,
+        "split": "heldout2",
+        "note": ("Held-out labels for INC-012..015, written with the incidents before any v3 run on "
+                 "them. Agent tools must never read this directory."),
+        "labels": gold_entries["heldout2"],
     })
     return files
 

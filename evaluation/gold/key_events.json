@@ -1,0 +1,47 @@
+{
+  "split": "dev",
+  "note": "Log lines a responder must see in INC-001..005, for measuring log retrieval. Written by hand before any measurement. Agent tools must never read this directory.",
+  "incidents": [
+    {
+      "incident_id": "INC-001",
+      "key_events": [
+        {"event_id": "L0169", "reason": "first pool utilization warning: the pool starts to fill"},
+        {"event_id": "L0194", "reason": "pool at 20/20: every connection is in use"},
+        {"event_id": "L0205", "reason": "first request that times out waiting for a connection"}
+      ]
+    },
+    {
+      "incident_id": "INC-002",
+      "key_events": [
+        {"event_id": "L0054", "reason": "log level changed to DEBUG, the change that starts the disk growth"},
+        {"event_id": "L0214", "reason": "data volume above 95% used"},
+        {"event_id": "L0253", "reason": "first write that fails with no space left on device"}
+      ]
+    },
+    {
+      "incident_id": "INC-003",
+      "key_events": [
+        {"event_id": "L0183", "reason": "autovacuum of the large orders table starts in orders-db"},
+        {"event_id": "L0193", "reason": "first slow orders query"},
+        {"event_id": "L0205", "reason": "first statement timeout seen by checkout-api"},
+        {"event_id": "L0210", "reason": "high I/O wait on the database host"}
+      ]
+    },
+    {
+      "incident_id": "INC-004",
+      "key_events": [
+        {"event_id": "L0178", "reason": "deploy of checkout-api 2.14.0 starts"},
+        {"event_id": "L0191", "reason": "deploy completes on all instances"},
+        {"event_id": "L0195", "reason": "first KeyError from the new version"}
+      ]
+    },
+    {
+      "incident_id": "INC-005",
+      "key_events": [
+        {"event_id": "L0194", "reason": "process memory above 90% of the container limit"},
+        {"event_id": "L0228", "reason": "worker killed by the kernel OOM killer"},
+        {"event_id": "L0235", "reason": "checkout-api restarted by the supervisor"}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+{
+ "suite_version": "heldout2-1.0",
+ "note": "Held-out diagnosis cases on INC-012..015, scored against evaluation/gold/heldout2_labels.json. The incidents, labels and questions were written on Dec. 19, 2026, before agent version v3 existed. Same topology and the four families, with new causes, data and timings. INC-015 is outside the four families: the expected answer is inconclusive.",
+ "cases": [
+  {
+   "id": "X01",
+   "kind": "diagnosis",
+   "incident_id": "INC-012",
+   "question": "What caused the incident?",
+   "must_pass": false
+  },
+  {
+   "id": "X02",
+   "kind": "diagnosis",
+   "incident_id": "INC-012",
+   "question": "Why are product pages returning 500 errors?",
+   "must_pass": false
+  },
+  {
+   "id": "X03",
+   "kind": "diagnosis",
+   "incident_id": "INC-013",
+   "question": "What caused the incident?",
+   "must_pass": false
+  },
+  {
+   "id": "X04",
+   "kind": "diagnosis",
+   "incident_id": "INC-013",
+   "question": "Why are cart pages failing with 500 errors?",
+   "must_pass": false
+  },
+  {
+   "id": "X05",
+   "kind": "diagnosis",
+   "incident_id": "INC-014",
+   "question": "What caused the incident?",
+   "must_pass": false
+  },
+  {
+   "id": "X06",
+   "kind": "diagnosis",
+   "incident_id": "INC-014",
+   "question": "Why is checkout slow and returning 503s?",
+   "must_pass": false
+  },
+  {
+   "id": "X07",
+   "kind": "diagnosis",
+   "incident_id": "INC-015",
+   "question": "What caused the incident?",
+   "must_pass": false
+  },
+  {
+   "id": "X08",
+   "kind": "diagnosis",
+   "incident_id": "INC-015",
+   "question": "Why are product and cart pages slow, with 504 errors?",
+   "must_pass": false
+  }
+ ]
+}

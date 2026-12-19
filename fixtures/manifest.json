@@ -166,6 +166,66 @@
         "path": "incidents/INC-011/metrics.csv",
         "sha256": "c6305d7d6bbbff009785bd22d4d608f06d93389a4bdcc0033e563360faeb3a81"
       }
+    },
+    {
+      "incident_id": "INC-012",
+      "title": "Elevated 500 responses on product pages",
+      "topology_id": "checkout-v1",
+      "window_start": "2026-12-01T15:00:00.000Z",
+      "window_end": "2026-12-01T16:00:00.000Z",
+      "logs": {
+        "path": "incidents/INC-012/logs.jsonl",
+        "sha256": "a31758c7564cbc4cd110bef740dff4eee52aad47e26d319d398c6f8c80d7e200"
+      },
+      "metrics": {
+        "path": "incidents/INC-012/metrics.csv",
+        "sha256": "221533c1ce9022b155b35273ceef174a2bcf89fd3681ee7f94b9c217ec631c8d"
+      }
+    },
+    {
+      "incident_id": "INC-013",
+      "title": "Elevated 500 responses on cart pages",
+      "topology_id": "checkout-v1",
+      "window_start": "2026-12-03T07:00:00.000Z",
+      "window_end": "2026-12-03T08:00:00.000Z",
+      "logs": {
+        "path": "incidents/INC-013/logs.jsonl",
+        "sha256": "255b99dfe13c322b7f7b712d6f00ae79090d9f5e528f54a9eec040229753c441"
+      },
+      "metrics": {
+        "path": "incidents/INC-013/metrics.csv",
+        "sha256": "702593de7a0456f4197d5ec4e25c27bff23bf5c853a41eb4e5d117ee8b72e21e"
+      }
+    },
+    {
+      "incident_id": "INC-014",
+      "title": "Slow checkout and 503 responses",
+      "topology_id": "checkout-v1",
+      "window_start": "2026-12-08T17:00:00.000Z",
+      "window_end": "2026-12-08T18:00:00.000Z",
+      "logs": {
+        "path": "incidents/INC-014/logs.jsonl",
+        "sha256": "e1a7c21d4225797a42983cf7ee9be82e2ecb599e57ec91e6418c94a175338615"
+      },
+      "metrics": {
+        "path": "incidents/INC-014/metrics.csv",
+        "sha256": "5fb94f4acc60cb17d5cbb5de21f0c11e90e8461dd0bc3b37c89546b432bcd771"
+      }
+    },
+    {
+      "incident_id": "INC-015",
+      "title": "Slow product and cart pages with 504 errors",
+      "topology_id": "checkout-v1",
+      "window_start": "2026-12-10T12:00:00.000Z",
+      "window_end": "2026-12-10T13:00:00.000Z",
+      "logs": {
+        "path": "incidents/INC-015/logs.jsonl",
+        "sha256": "178e19ed786adea6a05efb77f91d82790f9fe2a92a0f3054432f7565457ec083"
+      },
+      "metrics": {
+        "path": "incidents/INC-015/metrics.csv",
+        "sha256": "02c1e8d4c255705e3a7a69d17cdbf86c26f5a834e6b6dbe9ce352fdd550fab2f"
+      }
     }
   ]
 }

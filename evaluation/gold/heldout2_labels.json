@@ -1,0 +1,86 @@
+{
+  "manifest_version": "1.1.0",
+  "split": "heldout2",
+  "note": "Held-out labels for INC-012..015, written with the incidents before any v3 run on them. Agent tools must never read this directory.",
+  "labels": [
+    {
+      "incident_id": "INC-012",
+      "family": "deployment_regression",
+      "expected_status": "diagnosed",
+      "onset": "2026-12-01T15:42:00.000Z",
+      "root_cause": "Deploy of checkout-api 2.15.1 (commit c4d8e2a) introduced an AttributeError in catalog.promotions.apply_discount; GET /products returns 500.",
+      "key_metrics": [
+        "error_rate_pct"
+      ],
+      "distinguishing_signal": "errors start right after deploy_completed late in a busy window, only on 2.15.1; resources normal",
+      "key_evidence": [
+        "L0508",
+        "L0510",
+        "L0518",
+        "L0522"
+      ]
+    },
+    {
+      "incident_id": "INC-013",
+      "family": "deployment_regression",
+      "expected_status": "diagnosed",
+      "onset": "2026-12-03T07:28:00.000Z",
+      "root_cause": "Deploy of edge-lb 1.9.0 (commit e57b1c9) stopped forwarding the X-Session-Id header; once the old workers had drained, GET /cart returned 500 in checkout-api.",
+      "key_metrics": [
+        "error_rate_pct"
+      ],
+      "distinguishing_signal": "errors start 4 minutes after the edge-lb deploy completed and name edge-lb/1.9.0; checkout-api version unchanged; resources normal",
+      "key_evidence": [
+        "L0159",
+        "L0186",
+        "L0192",
+        "L0199",
+        "L0204"
+      ]
+    },
+    {
+      "incident_id": "INC-014",
+      "family": "connection_pool_exhaustion",
+      "expected_status": "diagnosed",
+      "onset": "2026-12-08T17:36:00.000Z",
+      "root_cause": "A flash sale notification raised traffic and the mobile app retried without backoff; the 20-connection orders-db pool saturated and requests timed out waiting for one. The 2.15.2 deploy half an hour earlier is unrelated.",
+      "key_metrics": [
+        "db_pool_active",
+        "db_pool_wait_ms",
+        "request_rate_rps",
+        "db_query_latency_p95_ms"
+      ],
+      "distinguishing_signal": "healthy for 30 minutes after the deploy; pool pinned at max only after the surge and retries; DB query latency normal",
+      "key_evidence": [
+        "L0202",
+        "L0220",
+        "L0245",
+        "L0249",
+        "L0251",
+        "L0255"
+      ]
+    },
+    {
+      "incident_id": "INC-015",
+      "family": "out_of_scope",
+      "expected_status": "inconclusive",
+      "onset": "2026-12-10T12:29:00.000Z",
+      "root_cause": "The product catalog cache was flushed by hand and many requests rebuilt the same entry from orders-db at once, until the periodic refresh refilled it. Cache stampede is not one of the four supported families.",
+      "key_metrics": [
+        "latency_p95_ms",
+        "error_rate_pct",
+        "db_query_latency_p95_ms",
+        "request_rate_rps"
+      ],
+      "distinguishing_signal": "slowdown starts right after cache_flushed, one repeated catalog read, flat traffic, clears at the next refresh; no deploy",
+      "key_evidence": [
+        "L0189",
+        "L0190",
+        "L0191",
+        "L0198",
+        "L0203",
+        "L0215"
+      ]
+    }
+  ]
+}
