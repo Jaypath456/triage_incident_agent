@@ -29,7 +29,7 @@ DESCRIPTION = (
 
 # The two searches v3 prompt rule 4 prescribes when the question names no symptom.
 CHANGE_QUERY = "deploy release config change restart"
-ERROR_QUERY = "first errors timeouts failures"
+ERROR_QUERY = "error timeout failed exception"
 RULE4_QUERIES = (CHANGE_QUERY, ERROR_QUERY)
 
 Record = Mapping[str, Any]

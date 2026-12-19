@@ -3,7 +3,7 @@ v3: retrieval quality of search_logs, measured against hand-labelled key log eve
 
     python -m evaluation.retrieval_eval [--method lexical|embedding|hybrid] [--embedder gateway|hash]
                                         [--traces evaluation/results/<file>.json]
-    python -m evaluation.retrieval_eval --target logs [--embedder gateway|hash]
+    python -m evaluation.retrieval_eval --target logs [--embedder gateway|hash] [--diagnostics]
 
 Two query sets, both scored on the four in-scope incidents (INC-005 has no relevant runbook):
   symptom  incident titles and the suite's diagnosis questions: symptom words only, no family names.
@@ -29,6 +29,11 @@ incident. All four log methods are
 scored in one run over the full incident window: first_page (time order, what the first unfiltered
 query_logs call returns), lexical, embedding and hybrid (the search_logs ranking). Metrics: recall@10
 of the key events and MRR of the first key event (1/rank of the best-ranked key event, 0 if none).
+
+--diagnostics prints, and writes nothing: per query, how many of hybrid's top 10 are not in
+embedding's top 10 and how many lines have a lexical score of 0; per incident (INC-001 to INC-005),
+the key-event recall of what the agent sees: a) the generic question alone, b) the union of the two
+rule-4 queries' top 10, c) the union of the generic question and the first rule-4 query.
 """
 
 from __future__ import annotations
@@ -211,16 +216,96 @@ def evaluate_logs(semantic: Semantic) -> dict[str, Any]:
             "rows": rows}
 
 
+# --------------------------------------------------------------------------- #
+# Logs diagnostics (--diagnostics): printed only, never written               #
+# --------------------------------------------------------------------------- #
+AGENT_VIEW_INCIDENTS = ("INC-001", "INC-002", "INC-003", "INC-004", "INC-005")
+WATCH_EVENT = ("INC-004", "L0191")  # the deploy-complete line D04 needs
+
+
+def fusion_check(ranked: dict[str, list[str]], n_lines: int, k: int = LOG_RECALL_K) -> dict[str, Any]:
+    """How far hybrid's top k moves from embedding's top k, and how many lines the lexical side scores."""
+    hybrid_top, embedding_top = ranked["hybrid"][:k], ranked["embedding"][:k]
+    return {"lines": n_lines, "lexical_matched": len(ranked["lexical"]),
+            "lexical_zero": n_lines - len(ranked["lexical"]),
+            "top_k_differ": len(set(hybrid_top) - set(embedding_top)),
+            "top_k_same_order": hybrid_top == embedding_top}
+
+
+def union_recall(rankings: list[list[str]], keys: list[str], k: int = LOG_RECALL_K) -> dict[str, Any]:
+    """Recall of the key events over the union of the top k of each ranking."""
+    seen = set().union(*(r[:k] for r in rankings))
+    return {"lines": len(seen), "found": [key for key in keys if key in seen],
+            "recall": round(sum(key in seen for key in keys) / len(keys), 4)}
+
+
+def diagnose_logs(semantic: Semantic) -> dict[str, Any]:
+    """Per query: the fusion check. Per incident: what the agent sees from the generic question and
+    the rule-4 queries (hybrid top 10 each): a) generic alone, b) both rule-4 queries, c) generic
+    plus the first rule-4 query."""
+    gold = key_events()
+    fusion, view = [], {}
+    for inc in sorted(gold):
+        _entry, logs, _ = load_bundle(inc)
+        vectors = sl.line_vectors(logs, semantic)
+        hybrid: dict[tuple[str, str], list[str]] = {}
+        for _inc, kind, query in log_queries([inc]):
+            ranked = log_rankings(query, logs, semantic, vectors)
+            hybrid[(kind, query)] = ranked["hybrid"]
+            fusion.append({"incident_id": inc, "kind": kind, "query": query, **fusion_check(ranked, len(logs))})
+        if inc not in AGENT_VIEW_INCIDENTS:
+            continue
+        generic = next(r for (kind, _q), r in hybrid.items() if kind == "generic")
+        change, error = (hybrid[("rule4", q)] for q in sl.RULE4_QUERIES)
+        view[inc] = {"a_generic": union_recall([generic], gold[inc]),
+                     "b_rule4_both": union_recall([change, error], gold[inc]),
+                     "c_generic_change": union_recall([generic, change], gold[inc])}
+    return {"fusion": fusion, "agent_view": view}
+
+
+def print_diagnostics(diag: dict[str, Any], embedder_model: str) -> None:
+    print(f"diagnostics target=logs embedder={embedder_model} (nothing written)")
+    print(f"\nFusion check: hybrid top {LOG_RECALL_K} vs embedding top {LOG_RECALL_K}")
+    print(f"{'incident':8s} {'kind':7s} {'lines':>5s} {'lex>0':>5s} {'lex=0':>5s} {'differ':>6s} {'same order':>10s}  query")
+    for r in diag["fusion"]:
+        print(f"{r['incident_id']:8s} {r['kind']:7s} {r['lines']:5d} {r['lexical_matched']:5d} {r['lexical_zero']:5d} "
+              f"{r['top_k_differ']:6d} {str(r['top_k_same_order']):>10s}  {r['query']}")
+    with_lex = [r for r in diag["fusion"] if r["lexical_matched"]]
+    print(f"queries with any lexical match: {len(with_lex)}/{len(diag['fusion'])}; of those, hybrid top "
+          f"{LOG_RECALL_K} differs from embedding in {sum(r['top_k_differ'] > 0 for r in with_lex)}; "
+          f"queries with no lexical match where they differ: "
+          f"{sum(r['top_k_differ'] > 0 for r in diag['fusion'] if not r['lexical_matched'])}")
+
+    inc_w, event_w = WATCH_EVENT
+    print(f"\nAgent view (hybrid, top {LOG_RECALL_K} per query, union recall of key events)")
+    labels = {"a_generic": "a) generic", "b_rule4_both": "b) rule4 both", "c_generic_change": "c) generic+rule4[0]"}
+    print(f"{'incident':8s} " + "  ".join(f"{v:>26s}" for v in labels.values()))
+    for inc, views in diag["agent_view"].items():
+        cells = []
+        for key in labels:
+            v = views[key]
+            mark = (" " + event_w + ("+" if event_w in v["found"] else "-")) if inc == inc_w else ""
+            cells.append(f"{v['recall']:>5.0%} ({v['lines']:2d} lines){mark}".rjust(26))
+        print(f"{inc:8s} " + "  ".join(cells))
+    for key, label in labels.items():
+        mean = statistics.mean(v[key]["recall"] for v in diag["agent_view"].values())
+        print(f"mean {label:20s} {mean:.0%}")
+    print(f"({event_w}+ / {event_w}-: the {inc_w} deploy line is / is not in that view)")
+
+
 def _open_embedder(kind: str) -> tuple[Embedder, EmbeddingCache]:
     if kind == "hash":
         return HashEmbedder(), EmbeddingCache(":memory:")
     return GatewayEmbedder(timeout=GATEWAY_TIMEOUT_S), EmbeddingCache()
 
 
-def main_logs(embedder_kind: str) -> int:
+def main_logs(embedder_kind: str, diagnostics: bool = False) -> int:
     cache = None
     try:
         embedder, cache = _open_embedder(embedder_kind)
+        if diagnostics:
+            print_diagnostics(diagnose_logs(Semantic(embedder, cache)), embedder.model)
+            return 0
         result: dict[str, Any] = {
             "created_utc": datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"),
             "target": "logs", "embedder": embedder.model, "plain_queries": list(PLAIN_LOG_QUERIES),
@@ -255,11 +340,15 @@ def main(argv: list[str] | None = None) -> int:
                         help="vectors for embedding and hybrid (default: gateway)")
     parser.add_argument("--traces", type=Path,
                         help="a live results file, or an earlier retrieval file, whose agent queries to score")
+    parser.add_argument("--diagnostics", action="store_true",
+                        help="logs only: print the fusion check and the agent view; write nothing")
     args = parser.parse_args(argv)
     if args.target == "logs":
         if args.method is not None or args.traces is not None:
             parser.error("--method and --traces apply to --target runbooks only")
-        return main_logs(args.embedder)
+        return main_logs(args.embedder, args.diagnostics)
+    if args.diagnostics:
+        parser.error("--diagnostics applies to --target logs only")
     args.method = args.method or "lexical"
     gold = gold_families()
 

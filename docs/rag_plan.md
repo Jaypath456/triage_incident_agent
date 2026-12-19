@@ -144,6 +144,43 @@ Metrics are recall@10 of key events and MRR of the first key event, per method. 
 baseline is "the first `query_logs` page", which returns the first 20 events in time
 order.
 
+### Rule 4 decision (development data, before any live v3 run)
+
+Measured with `retrieval_eval --target logs --embedder gateway --diagnostics` (bge-m3,
+hybrid ranking, top 10 per query). The figure is the recall of key events over the union
+of the top-10 lists the agent would see:
+- (a) the generic question alone;
+- (b) both rule-4 queries;
+- (c) the generic question plus the first rule-4 query.
+
+| Incident | (a) generic | (b) rule-4 both | (c) generic + rule-4 change | L0191 in (a) / (b) / (c) |
+|---|---|---|---|---|
+| INC-001 | 0% | 0% | 0% | |
+| INC-002 | 33% | 67% | 33% | |
+| INC-003 | 25% | 25% | 25% | |
+| INC-004 | 33% | 100% | 100% | no / yes / yes |
+| INC-005 | 100% | 67% | 100% | |
+| Mean | 38% | 52% | 52% | |
+
+Decision rule, fixed before the measurement:
+- keep rule 4 if (b) ≥ (a) and (b) finds L0191;
+- switch to question-first only if (c) beats both (a) and (b) and finds L0191;
+- otherwise, search with the question alone.
+
+Outcome: **keep rule 4.** (b) is 52% against 38% for (a), and (b) finds L0191. (c) ties
+(b) at 52% and does not beat it.
+
+Caveats:
+- INC-005 does better with the generic question (100% against 67% for (b)).
+- INC-001 is 0% in every view.
+
+Error query. Before this measurement, the rule-4 error query changed from "first errors
+timeouts failures" to "error timeout failed exception", the words the fixture logs use.
+The lexical side matches tokens exactly, with no stemming. As a result, "errors",
+"timeouts" and "failures" matched no log line, and that query's hybrid ranking was pure
+embedding. The query is defined once, as `ERROR_QUERY` in `search_logs.py`. The tokenizer
+is unchanged, so v1 and v2 are not affected.
+
 ## 4. Agent evaluation (live)
 
 Write the expectations into `docs/failure_budget.md`, under a v3 addendum, before any

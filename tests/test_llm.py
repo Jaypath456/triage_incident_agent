@@ -133,7 +133,7 @@ def test_v3_prompt_offers_search_logs_and_changes_rule_4() -> None:
     assert rule4 == (
         "Start with search_logs. If the question names a symptom (an error code, a route, a slow page), "
         "search for that symptom. If it does not, first search for recent changes with the query "
-        "'deploy release config change restart', then search for 'first errors timeouts failures'. "
+        "'deploy release config change restart', then search for 'error timeout failed exception'. "
         "Then use query_logs around the times you found. Zero results means broaden the query, "
         "not that there was no incident.")
     assert "4. Start with one query_logs call" not in v3

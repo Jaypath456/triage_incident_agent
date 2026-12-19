@@ -98,7 +98,7 @@ def test_log_queries_per_incident():
                        ("INC-004", "symptom", "Why are POST /checkout requests failing with 500s?"),
                        ("INC-004", "plain", "recent deploy"), ("INC-004", "plain", "first errors"),
                        ("INC-004", "rule4", "deploy release config change restart"),
-                       ("INC-004", "rule4", "first errors timeouts failures")]
+                       ("INC-004", "rule4", "error timeout failed exception")]
 
 
 def test_logs_target_scores_every_method_with_the_hash_embedder(results_dir):
@@ -108,10 +108,33 @@ def test_logs_target_scores_every_method_with_the_hash_embedder(results_dir):
     logs = data["logs"]
     assert set(logs["overall"]) == {"first_page", "lexical", "embedding", "hybrid"}
     assert len(logs["rows"]) == 30 and set(logs["per_kind"]) == {"generic", "symptom", "plain", "rule4"}
-    assert data["rule4_queries"] == ["deploy release config change restart", "first errors timeouts failures"]
+    assert data["rule4_queries"] == ["deploy release config change restart", "error timeout failed exception"]
     assert logs["overall"]["first_page"]["recall_at_10"] == 0.0  # every key event is past line 10
 
 
 def test_logs_target_rejects_runbook_flags(results_dir):
     with pytest.raises(SystemExit):
         rv.main(["--target", "logs", "--method", "hybrid"])
+
+
+def test_fusion_check_and_union_recall_arithmetic():
+    ranked = {"lexical": ["L3"], "embedding": ["L1", "L2", "L3"], "hybrid": ["L3", "L1", "L2"]}
+    assert rv.fusion_check(ranked, 5, k=2) == {"lines": 5, "lexical_matched": 1, "lexical_zero": 4,
+                                               "top_k_differ": 1, "top_k_same_order": False}
+    assert rv.union_recall([["L1", "L2"], ["L2", "L3"]], ["L3", "L9"], k=2) == {"lines": 3, "found": ["L3"], "recall": 0.5}
+
+
+def test_logs_diagnostics_print_and_write_nothing(results_dir, capsys):
+    assert rv.main(["--target", "logs", "--embedder", "hash", "--diagnostics"]) == 0
+    assert not list(results_dir.iterdir())
+    out = capsys.readouterr().out
+    assert "nothing written" in out and "L0191" in out
+    diag = rv.diagnose_logs(rv.Semantic(*rv._open_embedder("hash")))
+    assert len(diag["fusion"]) == 30 and list(diag["agent_view"]) == list(rv.AGENT_VIEW_INCIDENTS)
+    # A query with no lexical match fuses to the embedding ranking alone.
+    assert all(r["top_k_same_order"] for r in diag["fusion"] if r["lexical_matched"] == 0)
+
+
+def test_diagnostics_flag_is_for_logs_only(results_dir):
+    with pytest.raises(SystemExit):
+        rv.main(["--diagnostics"])

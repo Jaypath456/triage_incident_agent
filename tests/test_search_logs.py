@@ -223,7 +223,7 @@ def test_scripted_v3_run_follows_rule_4_without_a_symptom(tmp_path):
     tools = [e for e in events if e["event"] == "tool"]
     assert [(t["tool"], t["outcome"]) for t in tools[:2]] == [("search_logs", "ok")] * 2
     assert [t["args"]["query"] for t in tools[:2]] == ["deploy release config change restart",
-                                                       "first errors timeouts failures"]
+                                                       "error timeout failed exception"]
     assert "INC-004:L0191" in {ev["evidence_id"] for ev in tools[0]["result"]["evidence"]}
     found = {ev["evidence_id"] for t in tools[:2] for ev in t["result"]["evidence"]}
     assert found & {c.evidence_id for c in out.report.cited_evidence}
