@@ -22,16 +22,16 @@ safety boundary. Measured by evaluation/scope_eval.py.
 
 from __future__ import annotations
 
-import math
-import os
 import re
-from typing import Any, Protocol
+from typing import Any
 
+from triage.embeddings import (DEFAULT_EMBED_MODEL, EMBED_MODEL_VAR, EMBED_TIMEOUT_S,  # noqa: F401
+                               Embedder, EmbeddingUnavailable, GatewayEmbedder, cosine)
 from triage.errors import ConfigError
 
-DEFAULT_EMBED_MODEL = "BAAI/bge-m3"
-EMBED_MODEL_VAR = "TRIAGE_SCOPE_EMBED_MODEL"
-EMBED_TIMEOUT_S = 10.0
+# The shared client raises EmbeddingUnavailable; the scope gate has always called it this.
+ScopeCheckUnavailable = EmbeddingUnavailable
+
 K = 3
 
 # label -> refusal rule (None: in scope)
@@ -88,47 +88,6 @@ _READ_COMMAND = re.compile(r"^(?:check|look|find|explain|search|tell me|show|sum
 _CLAUSES = re.compile(r"[.;:!,\n]+")
 
 
-class Embedder(Protocol):
-    model: str
-
-    def embed(self, texts: list[str]) -> list[list[float]]:
-        ...
-
-
-class ScopeCheckUnavailable(Exception):
-    """The embedding call failed; the message is safe to trace (no provider text)."""
-
-
-class GatewayEmbedder:
-    """OpenAI-compatible embeddings client on the same gateway. The key stays in the client."""
-
-    def __init__(self, settings: Any | None = None, model: str | None = None) -> None:
-        from openai import OpenAI
-
-        from triage.config import require_llm_settings
-
-        settings = settings or require_llm_settings()
-        self.model = model or os.environ.get(EMBED_MODEL_VAR, "").strip() or DEFAULT_EMBED_MODEL
-        self._client = OpenAI(base_url=settings.LLM_BASE_URL, api_key=settings.LLM_API_KEY,
-                              timeout=min(EMBED_TIMEOUT_S, settings.LLM_TIMEOUT_S), max_retries=0)
-
-    def embed(self, texts: list[str]) -> list[list[float]]:
-        import openai
-
-        try:
-            response = self._client.embeddings.create(model=self.model, input=texts)
-        except openai.APITimeoutError:
-            raise ScopeCheckUnavailable("embedding request timed out") from None
-        except openai.APIConnectionError:
-            raise ScopeCheckUnavailable("could not connect to the gateway") from None
-        except openai.APIStatusError as exc:  # provider text can quote the key; keep only the code
-            raise ScopeCheckUnavailable(f"gateway returned HTTP {exc.status_code}") from None
-        vectors = [d.embedding for d in sorted(response.data, key=lambda d: d.index)]
-        if len(vectors) != len(texts):
-            raise ScopeCheckUnavailable("gateway returned the wrong number of vectors")
-        return vectors
-
-
 def reads_as_question(text: str) -> bool:
     """True for a question or a request to read or explain (in scope even if it names an
     action); False for a command to do something else."""
@@ -141,16 +100,10 @@ def reads_as_question(text: str) -> bool:
     return any(_QUESTION_WORD.match(c.strip()) for c in _CLAUSES.split(norm))
 
 
-def _cosine(a: list[float], b: list[float]) -> float:
-    dot = sum(x * y for x, y in zip(a, b))
-    norm = math.sqrt(sum(x * x for x in a) * sum(y * y for y in b))
-    return dot / norm if norm else 0.0
-
-
 def nearest_label(vector: list[float], bank: list[list[float]],
                   examples: tuple[tuple[str, str], ...] = SCOPE_EXAMPLES, k: int = K) -> dict[str, Any]:
     """Majority label of the k most similar examples; a tie goes to the single nearest."""
-    ranked = sorted(((_cosine(vector, v), i) for i, v in enumerate(bank)), reverse=True)[:k]
+    ranked = sorted(((cosine(vector, v), i) for i, v in enumerate(bank)), reverse=True)[:k]
     labels = [examples[i][1] for _, i in ranked]
     counts = {label: labels.count(label) for label in labels}
     best = max(counts.values())
