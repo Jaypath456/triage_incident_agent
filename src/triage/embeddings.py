@@ -24,6 +24,7 @@ import re
 import sqlite3
 import struct
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -252,3 +253,11 @@ def embed_cached(embedder: Embedder, texts: Sequence[str], cache: EmbeddingCache
         for digest, vec in zip(batch, vectors):
             found[digest] = _unpack(_pack(vec), len(vec))
     return [found[d] for d in digests]
+
+
+@dataclass(frozen=True)
+class Semantic:
+    """What a run hands to a hybrid tool. Either part is None when embeddings cannot be used."""
+
+    embedder: Embedder | None = None
+    cache: EmbeddingCache | None = None

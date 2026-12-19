@@ -154,6 +154,13 @@ class ToolResult(StrictModel):
         return self
 
 
+class DegradedToolResult(ToolResult):
+    """A result ranked without embeddings although the run asked for them. A subclass, so that
+    ordinary results carry no extra field."""
+
+    semantic: Literal["unavailable"] = "unavailable"
+
+
 # --------------------------------------------------------------------------- #
 # Report                                                                      #
 # --------------------------------------------------------------------------- #

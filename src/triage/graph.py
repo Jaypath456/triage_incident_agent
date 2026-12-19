@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -17,6 +18,8 @@ from pydantic import ValidationError
 
 from triage.config import SOURCES, AgentBudget, get_budget, get_disabled_sources
 from triage.errors import ConfigError, SchemaError, TransientLLMError, UnknownIncident
+from triage.embeddings import (CACHE_NAME, EmbeddingCache, GatewayEmbedder, HashEmbedder,
+                               Semantic)
 from triage.fixtures_store import get_incident
 from triage.guardrails import (check_request_scope, refusal_for_rule, check_tool_call, flag_evidence,
                                refusal_for_block, wrap_untrusted)
@@ -205,11 +208,12 @@ def budget_line(state: WorkflowState) -> str:
 
 
 def build_graph(llm: LLM | None, trace: TraceWriter, *, reports_dir: Path | None = None,
-                checkpointer: Any = None):
+                checkpointer: Any = None, semantic: Semantic | None = None):
     """Compile explicit model → guard → execute → model / validate → repair edges.
 
     After finish, a FULL or PARTIAL draft with review on goes to review (pause for a human)
-    → export → close. `checkpointer` saves the paused state; without review it is unused."""
+    → export → close. `checkpointer` saves the paused state; without review it is unused.
+    `semantic` is set for hybrid retrieval (v3); tools with a hybrid form then use it."""
     def stop(s: WorkflowState, status: str, reason: str) -> dict[str, Any]:
         return {"status": status, "halt_reason": reason, "route": "finish"}
 
@@ -321,7 +325,9 @@ def build_graph(llm: LLM | None, trace: TraceWriter, *, reports_dir: Path | None
                         duration_ms=(time.perf_counter() - started) * 1000)
             return {"route": "model"}
         try:
-            result = flag_evidence(READ_TOOLS[action.tool].func(**action.args))
+            spec = READ_TOOLS[action.tool]
+            func = partial(spec.hybrid, semantic) if semantic is not None and spec.hybrid else spec.func
+            result = flag_evidence(func(**action.args))
         except (TimeoutError, ConnectionError):
             retry = s["tool_retry"] == 0 and s["tool_calls"] < s["max_tool_calls"]
             trace.event("tool", "transient_failure", s, tool=action.tool, args=action.args,
@@ -488,6 +494,19 @@ def _semantic_scope_step(question: str, embedder: Any) -> tuple[dict[str, str] |
     return (refusal_for_rule(scope["rule"]) if scope["rule"] else None), scope
 
 
+def _open_semantic(mode: str, embedder: Any, out_dir: Path) -> Semantic:
+    """Embedder and cache for one hybrid run. Never raises: a missing part means lexical only.
+
+    Offline mode uses the HashEmbedder and keeps its vectors in memory."""
+    try:
+        if embedder is None:
+            embedder = GatewayEmbedder() if mode == "real-provider" else HashEmbedder()
+        offline = isinstance(embedder, HashEmbedder)
+        return Semantic(embedder, EmbeddingCache(":memory:" if offline else out_dir / CACHE_NAME))
+    except Exception:
+        return Semantic()
+
+
 def investigate(incident_id: str, question: str, *, llm: LLM | None = None,
                 start: str | None = None, end: str | None = None,
                 mode: str = "real-provider", trace_dir: Path = LOGS_DIR,
@@ -495,7 +514,7 @@ def investigate(incident_id: str, question: str, *, llm: LLM | None = None,
                 agent_version: str | None = None,
                 disabled_sources: list[str] | None = None,
                 review: bool = False, output_dir: Path | None = None,
-                scope_embedder: Any = None) -> Outcome:
+                scope_embedder: Any = None, retrieval_embedder: Any = None) -> Outcome:
     """Validate input before model construction or dispatch. Failures also have traces.
 
     `review=True` (the CLI default) pauses a FULL or PARTIAL draft for a human decision and
@@ -505,7 +524,9 @@ def investigate(incident_id: str, question: str, *, llm: LLM | None = None,
     In real-provider mode the scope check has a second, semantic step (triage.scope_semantic)
     that uses the gateway's embedding model; `scope_embedder` replaces that client in tests.
     `progress`, if given, receives one short status line per step (see triage.progress).
-    `agent_version` picks v1 or v2 (default: TRIAGE_AGENT_VERSION, else v2; see triage.config).
+    `agent_version` picks v1, v2 or v3 (default: TRIAGE_AGENT_VERSION, else v2; see
+    triage.config). v3 ranks runbooks with embeddings as well; `retrieval_embedder` replaces
+    that client in tests.
     """
     run_id = uuid4().hex
     try:
@@ -532,6 +553,7 @@ def investigate(incident_id: str, question: str, *, llm: LLM | None = None,
     trace = TraceWriter(trace_dir / f"{run_id}.jsonl", run_id, mode,
                         getattr(llm, "model", None), (getattr(settings, "LLM_API_KEY", None),),
                         progress=progress)
+    semantic: Semantic | None = None
     try:
         trace.event("start", "running", state, incident_id=incident_id,
                     agent_version=state["agent_version"], enforce_schedule=state["enforce_schedule"],
@@ -539,7 +561,7 @@ def investigate(incident_id: str, question: str, *, llm: LLM | None = None,
                     trace_limits={"string_chars": 2000, "list_items": 10, "object_keys": 60})
         if budget is None or disabled is None:
             state.update(status="config_error", halt_reason="Unknown agent version or data source; "
-                         "use v1 or v2, and sources from logs, metrics, runbooks.")
+                         "use v1, v2 or v3, and sources from logs, metrics, runbooks.")
             trace.note(start_line(incident_id, mode, None))
             trace.event("terminal", "config_error", state, reason=state["halt_reason"],
                         service_level="MINIMUM", report=None)
@@ -590,14 +612,16 @@ def investigate(incident_id: str, question: str, *, llm: LLM | None = None,
             dict(role="user", content=build_user_message(incident_id, question,
                  state["window_start"], state["window_end"]))]
         out_dir = output_dir or paths.OUTPUT_DIR
+        if budget.retrieval == "hybrid":
+            semantic = _open_semantic(mode, retrieval_embedder, out_dir)
         if review:
             with checkpointer(checkpoint_db(out_dir)) as saver:
                 state = build_graph(llm, trace, reports_dir=out_dir / "reports",
-                                    checkpointer=saver).invoke(state, config={
+                                    checkpointer=saver, semantic=semantic).invoke(state, config={
                     "recursion_limit": 100, "configurable": {"thread_id": run_id}})
             state.pop("__interrupt__", None)
         else:
-            state = build_graph(llm, trace).invoke(state, config={"recursion_limit": 100})
+            state = build_graph(llm, trace, semantic=semantic).invoke(state, config={"recursion_limit": 100})
         return Outcome(state, trace.path)
     except Exception:
         state.update(status="internal_error", draft=None,
@@ -605,6 +629,8 @@ def investigate(incident_id: str, question: str, *, llm: LLM | None = None,
         trace.event("terminal", "internal_error", state, reason=state["halt_reason"], report=None)
         return Outcome(state, trace.path)
     finally:
+        if semantic is not None and semantic.cache is not None:
+            semantic.cache.close()
         trace.close()
 
 

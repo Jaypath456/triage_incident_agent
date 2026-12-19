@@ -13,7 +13,8 @@ from pydantic import ValidationError, model_validator
 
 from triage.config import MAX_TOOL_CALLS
 from triage.fixtures_store import get_incident
-from triage.schemas import Evidence, RunState, StrictModel, ToolCallAction, ToolResult
+from triage.schemas import (DegradedToolResult, Evidence, RunState, StrictModel, ToolCallAction,
+                            ToolResult)
 from triage.tools import READ_TOOLS
 from triage.tools.common import format_validation_error
 
@@ -137,6 +138,8 @@ def wrap_untrusted(tool_result: ToolResult) -> str:
     lines = [UNTRUSTED_PREAMBLE, header]
     if tool_result.error:
         lines.append(_safe_json({"error": tool_result.error}))
+    if isinstance(tool_result, DegradedToolResult):
+        lines.append(_safe_json({"semantic": tool_result.semantic}))
     for ev in tool_result.evidence:
         flags = ev.untrusted_flags or scan_untrusted(ev)
         if flags:

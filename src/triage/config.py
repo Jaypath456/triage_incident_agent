@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Literal
 
 from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -16,12 +17,16 @@ MAX_MODEL_TURNS = 6
 MAX_TOOL_CALLS = 7  # read-tool attempts; export is deferred in this checkpoint
 
 
+READ_TOOL_NAMES = ("query_logs", "query_metrics", "search_runbooks")
+
+
 class AgentBudget(BaseModel):
-    """Per-run limits for one agent version.
+    """Per-run limits and retrieval settings for one agent version.
 
     v1: the report deadline lives only in the system prompt.
     v2: code enforces it. Tools are allowed through turn `tool_turns`, the report is due on the
     next turn, and the last turn is reserved for one repair.
+    v3: the v2 limits, with runbooks ranked by fused lexical and embedding ranks.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -30,6 +35,8 @@ class AgentBudget(BaseModel):
     max_model_turns: int = Field(gt=0)
     max_tool_calls: int = Field(gt=0)
     enforce_schedule: bool
+    retrieval: Literal["lexical", "hybrid"] = "lexical"
+    tools: tuple[str, ...] = READ_TOOL_NAMES
 
     @property
     def tool_turns(self) -> int:
@@ -40,6 +47,8 @@ AGENT_BUDGETS = {
     "v1": AgentBudget(version="v1", max_model_turns=MAX_MODEL_TURNS, max_tool_calls=MAX_TOOL_CALLS,
                       enforce_schedule=False),
     "v2": AgentBudget(version="v2", max_model_turns=10, max_tool_calls=8, enforce_schedule=True),
+    "v3": AgentBudget(version="v3", max_model_turns=10, max_tool_calls=8, enforce_schedule=True,
+                      retrieval="hybrid", tools=(*READ_TOOL_NAMES, "search_logs")),
 }
 DEFAULT_AGENT_VERSION = "v2"
 AGENT_VERSION_VAR = "TRIAGE_AGENT_VERSION"

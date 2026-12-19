@@ -66,7 +66,7 @@ def test_default_is_v2_and_env_selects(monkeypatch):
     monkeypatch.setenv("TRIAGE_AGENT_VERSION", "v1")
     assert get_budget().version == "v1" and get_budget("v2").version == "v2"
     with pytest.raises(ConfigError):
-        get_budget("v3")
+        get_budget("v9")
 
 
 def test_prompt_rule_differs_only_in_the_budget_rule():

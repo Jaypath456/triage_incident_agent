@@ -1,11 +1,18 @@
 """Week 4: retrieval quality of search_runbooks, measured against the gold incident families.
 
-    python -m evaluation.retrieval_eval [--traces evaluation/results/<run>.json]
+    python -m evaluation.retrieval_eval [--method lexical|embedding|hybrid] [--embedder gateway|hash]
+                                        [--traces evaluation/results/<file>.json]
 
 Two query sets, both scored on the four in-scope incidents (INC-005 has no relevant runbook):
   symptom  incident titles and the suite's diagnosis questions: symptom words only, no family names.
            Deterministic; the hardest case, because symptoms (5xx errors) are shared across families.
-  agent    the search_runbooks queries the agent actually sent during a live evaluation run.
+  agent    the search_runbooks queries the agent actually sent during a live evaluation run. They are
+           read from that run's traces, or replayed from an earlier retrieval result file.
+
+Methods: lexical (the v1/v2 ranking), embedding (best section cosine) and hybrid (the v3 ranking).
+embedding and hybrid need vectors: from the gateway (LLM settings required), or from the offline
+HashEmbedder, which only checks the plumbing. Query vectors are cached too, so a rerun is identical.
+If embedding fails, nothing is written.
 
 Metrics: precision@1 (the correct runbook is ranked first), recall@2 (it is in the default top_k=2),
 and MRR (mean reciprocal rank). INC-005 is reported separately: retrieval always returns the best
@@ -18,14 +25,25 @@ from __future__ import annotations
 import argparse
 import json
 import statistics
+import sys
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from triage.embeddings import (Embedder, EmbeddingCache, EmbeddingUnavailable, GatewayEmbedder,
+                               HashEmbedder, embed_cached)
+from triage.errors import ConfigError
 from triage.paths import REPO_ROOT
-from triage.tools.runbooks import load_runbooks, rank
+from triage.tools.runbooks import (Runbook, load_runbooks, rank, rank_embedding, rank_hybrid,
+                                   section_vectors)
 
 EVAL_DIR = REPO_ROOT / "evaluation"
+RESULTS_DIR = EVAL_DIR / "results"
+METHODS = ("lexical", "embedding", "hybrid")
+GATEWAY_TIMEOUT_S = 60.0  # offline measurement: more patient than the run-time query embedding
+
+Ranker = Callable[[str], list[tuple[float, str, Runbook]]]
 
 
 def gold_families() -> dict[str, str]:
@@ -33,9 +51,30 @@ def gold_families() -> dict[str, str]:
     return {g["incident_id"]: g["family"] for g in labels}
 
 
-def rank_of(query: str, family: str) -> int | None:
+def lexical_ranker(query: str) -> list[tuple[float, str, Runbook]]:
+    return rank(query, load_runbooks())
+
+
+def make_ranker(method: str, embedder: Embedder | None = None,
+                cache: EmbeddingCache | None = None) -> Ranker:
+    """The ranking function for one method. The other two methods need `embedder` and `cache`."""
+    if method == "lexical":
+        return lexical_ranker
+    books = load_runbooks()
+    vectors = section_vectors(books, embedder, cache)
+
+    def ranker(query: str) -> list[tuple[float, str, Runbook]]:
+        [query_vector] = embed_cached(embedder, [query], cache)
+        if method == "embedding":
+            return rank_embedding(books, query_vector, vectors)
+        return rank_hybrid(query, books, query_vector, vectors)
+
+    return ranker
+
+
+def rank_of(query: str, family: str, ranker: Ranker = lexical_ranker) -> int | None:
     """1-based rank of the first runbook of `family`, or None if it is not returned."""
-    for i, (_, _, book) in enumerate(rank(query, load_runbooks()), 1):
+    for i, (_, _, book) in enumerate(ranker(query), 1):
         if book.family == family:
             return i
     return None
@@ -63,6 +102,8 @@ def symptom_queries() -> list[tuple[str, str]]:
 
 def agent_queries(results_file: Path) -> list[tuple[str, str]]:
     data = json.loads(results_file.read_text())
+    if "runs" not in data:  # an earlier retrieval result: replay the queries it scored
+        return [(row["incident_id"], row["query"]) for row in data["agent"]["rows"]]
     out = []
     for run in data["runs"]:
         for line in (REPO_ROOT / run["trace"]).read_text().splitlines():
@@ -72,13 +113,14 @@ def agent_queries(results_file: Path) -> list[tuple[str, str]]:
     return out
 
 
-def evaluate(queries: list[tuple[str, str]], gold: dict[str, str]) -> dict[str, Any]:
+def evaluate(queries: list[tuple[str, str]], gold: dict[str, str],
+             ranker: Ranker = lexical_ranker) -> dict[str, Any]:
     rows = []
     for incident, query in queries:
         family = gold[incident]
         if family == "out_of_scope":
             continue
-        rows.append({"incident_id": incident, "query": query, "family": family, "rank": rank_of(query, family)})
+        rows.append({"incident_id": incident, "query": query, "family": family, "rank": rank_of(query, family, ranker)})
     per_incident = {inc: metrics([r["rank"] for r in rows if r["incident_id"] == inc])
                     for inc in sorted({r["incident_id"] for r in rows})}
     return {"overall": metrics([r["rank"] for r in rows]), "per_incident": per_incident, "rows": rows}
@@ -86,23 +128,49 @@ def evaluate(queries: list[tuple[str, str]], gold: dict[str, str]) -> dict[str, 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--traces", type=Path, help="a live results file whose agent queries to score")
+    parser.add_argument("--method", choices=METHODS, default="lexical", help="ranking to score (default: lexical)")
+    parser.add_argument("--embedder", choices=["gateway", "hash"], default="gateway",
+                        help="vectors for embedding and hybrid (default: gateway)")
+    parser.add_argument("--traces", type=Path,
+                        help="a live results file, or an earlier retrieval file, whose agent queries to score")
     args = parser.parse_args(argv)
     gold = gold_families()
-    result: dict[str, Any] = {"created_utc": datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"),
-                              "symptom": evaluate(symptom_queries(), gold)}
-    if args.traces:
-        result["agent"] = evaluate(agent_queries(args.traces), gold)
-        result["agent"]["source"] = str(args.traces)
-    out = EVAL_DIR / "results" / f"retrieval_{result['created_utc']}.json"
-    out.write_text(json.dumps(result, indent=1) + "\n")
+
+    embedder = cache = None
+    try:
+        if args.method != "lexical":
+            if args.embedder == "hash":
+                embedder, cache = HashEmbedder(), EmbeddingCache(":memory:")
+            else:
+                embedder, cache = GatewayEmbedder(timeout=GATEWAY_TIMEOUT_S), EmbeddingCache()
+        ranker = make_ranker(args.method, embedder, cache)
+        result: dict[str, Any] = {
+            "created_utc": datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"),
+            "method": args.method, "embedder": embedder.model if embedder else None,
+            "runbooks": len(load_runbooks()), "symptom": evaluate(symptom_queries(), gold, ranker)}
+        if args.traces:
+            queries = agent_queries(args.traces)
+            result["agent"] = evaluate(queries, gold, ranker)
+            result["agent"]["source"] = str(args.traces)
+    except (ConfigError, EmbeddingUnavailable) as exc:
+        print(f"error: {exc} (no result file written)", file=sys.stderr)
+        return 1
+    finally:
+        if cache is not None:
+            cache.close()
+
+    name = args.method if embedder is None else f"{args.method}_{args.embedder}"
+    out = RESULTS_DIR / f"retrieval_{name}_{result['created_utc']}.json"
+    with out.open("x", encoding="utf-8") as fh:  # never replace an earlier result
+        fh.write(json.dumps(result, indent=1) + "\n")
+    print(f"method={args.method} embedder={result['embedder'] or '-'} runbooks={result['runbooks']}")
     for name in ("symptom", "agent"):
         if name in result:
             m = result[name]["overall"]
             print(f"{name:8s} n={m['n']:3d}  P@1={m['precision_at_1']:.0%}  R@2={m['recall_at_2']:.0%}  MRR={m['mrr']:.2f}")
             for inc, pm in result[name]["per_incident"].items():
                 print(f"         {inc}  n={pm['n']:2d}  P@1={pm['precision_at_1']:.0%}  MRR={pm['mrr']:.2f}")
-    print(f"Written: {out.relative_to(REPO_ROOT)}")
+    print(f"Written: {out.relative_to(REPO_ROOT) if out.is_relative_to(REPO_ROOT) else out}")
     return 0
 
 

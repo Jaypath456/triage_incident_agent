@@ -18,6 +18,7 @@ class ToolSpec:
     func: Callable[..., ToolResult]
     args_model: type[BaseModel]
     description: str
+    hybrid: Callable[..., ToolResult] | None = None  # takes a Semantic first; used by v3
 
 
 # The model-facing allowlist. export_report is deliberately NOT here: only the
@@ -25,7 +26,8 @@ class ToolSpec:
 READ_TOOLS: Mapping[str, ToolSpec] = MappingProxyType({
     logs.TOOL_NAME: ToolSpec(logs.query_logs, logs.QueryLogsArgs, logs.DESCRIPTION),
     metrics.TOOL_NAME: ToolSpec(metrics.query_metrics, metrics.QueryMetricsArgs, metrics.DESCRIPTION),
-    runbooks.TOOL_NAME: ToolSpec(runbooks.search_runbooks, runbooks.SearchRunbooksArgs, runbooks.DESCRIPTION),
+    runbooks.TOOL_NAME: ToolSpec(runbooks.search_runbooks, runbooks.SearchRunbooksArgs, runbooks.DESCRIPTION,
+                                   hybrid=runbooks.search_runbooks_hybrid),
 })
 
 

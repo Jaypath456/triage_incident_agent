@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
+
+import pytest
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
 from evaluation import retrieval_eval as rv  # noqa: E402
+from triage.embeddings import EmbeddingUnavailable, HashEmbedder  # noqa: E402
 
 
 def test_metrics_arithmetic():
@@ -27,3 +31,53 @@ def test_symptom_set_skips_out_of_scope_and_is_deterministic():
     first, second = rv.evaluate(rv.symptom_queries(), gold), rv.evaluate(rv.symptom_queries(), gold)
     assert first["overall"] == second["overall"]
     assert "INC-005" not in first["per_incident"] and first["overall"]["n"] == 12
+
+
+@pytest.fixture
+def results_dir(monkeypatch, tmp_path) -> Path:
+    monkeypatch.setattr(rv, "RESULTS_DIR", tmp_path)
+    return tmp_path
+
+
+def written(results_dir: Path) -> tuple[str, dict]:
+    [path] = results_dir.glob("retrieval_*.json")
+    return path.name, json.loads(path.read_text())
+
+
+def test_default_method_is_lexical_and_names_the_file(results_dir):
+    assert rv.main([]) == 0
+    name, data = written(results_dir)
+    assert name == f"retrieval_lexical_{data['created_utc']}.json"
+    assert (data["method"], data["embedder"], data["runbooks"]) == ("lexical", None, 11)
+    assert data["symptom"] == rv.evaluate(rv.symptom_queries(), rv.gold_families())
+
+
+@pytest.mark.parametrize("method", ["embedding", "hybrid"])
+def test_method_flag_with_the_hash_embedder(method, results_dir):
+    assert rv.main(["--method", method, "--embedder", "hash"]) == 0
+    name, data = written(results_dir)
+    assert name == f"retrieval_{method}_hash_{data['created_utc']}.json"
+    assert (data["method"], data["embedder"]) == (method, "hash-256")
+    assert data["symptom"]["overall"]["n"] == 12
+    # Every runbook has a cosine rank, so the gold runbook is always somewhere in the list.
+    assert all(row["rank"] for row in data["symptom"]["rows"])
+
+
+def test_agent_queries_replay_from_an_earlier_retrieval_file(results_dir, tmp_path):
+    source = tmp_path / "earlier.json"
+    rows = [{"incident_id": "INC-002", "query": "disk full no space left", "family": "disk_exhaustion", "rank": 1}]
+    source.write_text(json.dumps({"agent": {"rows": rows}}))
+    assert rv.main(["--traces", str(source)]) == 0
+    _, data = written(results_dir)
+    assert data["agent"]["rows"] == rows and data["agent"]["source"] == str(source)
+
+
+def test_embedding_failure_writes_no_file(results_dir, monkeypatch, capsys):
+    class Broken(HashEmbedder):
+        def embed(self, texts):
+            raise EmbeddingUnavailable("embedding request timed out")
+
+    monkeypatch.setattr(rv, "HashEmbedder", Broken)
+    assert rv.main(["--method", "hybrid", "--embedder", "hash"]) == 1
+    assert not list(results_dir.glob("retrieval_*"))
+    assert "timed out" in capsys.readouterr().err

@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter
+from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 from typing import Any, Literal, Self
@@ -12,9 +13,12 @@ from typing import Any, Literal, Self
 from pydantic import Field, StrictInt, ValidationError, field_validator, model_validator
 
 from triage import paths
+from triage.embeddings import (Embedder, EmbeddingCache, Semantic, cosine, embed_cached,
+                               runbook_section_text)
 from triage.errors import RunbookError
+from triage.fusion import reciprocal_rank_fusion
 from triage.paths import safe_join
-from triage.schemas import Evidence, StrictModel, ToolResult
+from triage.schemas import DegradedToolResult, Evidence, StrictModel, ToolResult
 from triage.tools.common import format_validation_error
 
 TOOL_NAME = "search_runbooks"
@@ -167,8 +171,8 @@ def _score(terms: set[str], counts: Counter[str], idf: dict[str, float]) -> floa
     return sum(idf[t] * (1.0 + math.log(counts[t])) for t in terms if counts[t])
 
 
-def rank(query: str, books: list[Runbook]) -> list[tuple[float, str, Runbook]]:
-    """Return (score, best_section, runbook) with score > 0, best first, ties by id."""
+def _field_scores(query: str, books: list[Runbook]) -> dict[str, dict[str, float]]:
+    """Weighted lexical score of the title and of each section, per runbook id."""
     terms = set(tokenize(query))
     token_counts = {b.id: {f: Counter(tokenize(t)) for f, t in _fields(b).items()} for b in books}
     n = len(books)
@@ -177,9 +181,16 @@ def rank(query: str, books: list[Runbook]) -> list[tuple[float, str, Runbook]]:
         df = sum(1 for b in books if any(c[t] for c in token_counts[b.id].values()))
         idf[t] = math.log(1.0 + n / df) if df else 0.0
 
+    return {b.id: {f: WEIGHTS[f] * _score(terms, c, idf) for f, c in token_counts[b.id].items()}
+            for b in books}
+
+
+def rank(query: str, books: list[Runbook]) -> list[tuple[float, str, Runbook]]:
+    """Return (score, best_section, runbook) with score > 0, best first, ties by id."""
+    scores = _field_scores(query, books)
     ranked = []
     for book in books:
-        per_field = {f: WEIGHTS[f] * _score(terms, c, idf) for f, c in token_counts[book.id].items()}
+        per_field = scores[book.id]
         total = sum(per_field.values())
         if total <= 0:
             continue
@@ -187,6 +198,67 @@ def rank(query: str, books: list[Runbook]) -> list[tuple[float, str, Runbook]]:
         ranked.append((total, best, book))
     ranked.sort(key=lambda r: (-round(r[0], 9), r[2].id))
     return ranked
+
+
+# --------------------------------------------------------------------------- #
+# Section ranking: lexical, embedding and fused                               #
+# --------------------------------------------------------------------------- #
+# A section is keyed (evidence_id, position in REQUIRED_SECTIONS), so ties break by evidence id.
+SectionKey = tuple[str, int]
+
+
+def _keys(books: list[Runbook]) -> list[SectionKey]:
+    return [(b.evidence_id, i) for b in books for i in range(len(REQUIRED_SECTIONS))]
+
+
+def _by_score(scored: list[tuple[SectionKey, float]]) -> list[SectionKey]:
+    return [key for key, _ in sorted(scored, key=lambda kv: (-round(kv[1], 9), kv[0]))]
+
+
+def _lexical_sections(query: str, books: list[Runbook]) -> list[SectionKey]:
+    """Sections with a lexical match, best first. The title score counts for every section."""
+    scores = _field_scores(query, books)
+    scored = [((b.evidence_id, i), scores[b.id][TITLE_FIELD] + scores[b.id][s])
+              for b in books for i, s in enumerate(REQUIRED_SECTIONS)]
+    return _by_score([(key, score) for key, score in scored if score > 0])
+
+
+def section_vectors(books: list[Runbook], embedder: Embedder,
+                    cache: EmbeddingCache) -> list[list[float]]:
+    """One vector per section, in _keys order; only cache misses reach the embedder."""
+    texts = [runbook_section_text(b.title, s, b.sections[s]) for b in books for s in REQUIRED_SECTIONS]
+    return embed_cached(embedder, texts, cache)
+
+
+def _embedding_sections(books: list[Runbook], query_vector: Sequence[float],
+                        vectors: list[list[float]]) -> list[tuple[SectionKey, float]]:
+    return [(key, cosine(query_vector, vec)) for key, vec in zip(_keys(books), vectors, strict=True)]
+
+
+def _best_per_book(scored: list[tuple[SectionKey, float]],
+                   books: list[Runbook]) -> list[tuple[float, str, Runbook]]:
+    """Collapse a ranked section list: each runbook takes the place of its first section."""
+    by_id = {b.evidence_id: b for b in books}
+    best: dict[str, tuple[float, str, Runbook]] = {}
+    for (evidence_id, i), score in scored:
+        best.setdefault(evidence_id, (score, REQUIRED_SECTIONS[i], by_id[evidence_id]))
+    return list(best.values())
+
+
+def rank_embedding(books: list[Runbook], query_vector: Sequence[float],
+                   vectors: list[list[float]]) -> list[tuple[float, str, Runbook]]:
+    """(cosine, best_section, runbook), best first. Used by the retrieval evaluation."""
+    scored = _embedding_sections(books, query_vector, vectors)
+    cosines = dict(scored)
+    return _best_per_book([(key, cosines[key]) for key in _by_score(scored)], books)
+
+
+def rank_hybrid(query: str, books: list[Runbook], query_vector: Sequence[float],
+                vectors: list[list[float]]) -> list[tuple[float, str, Runbook]]:
+    """(fused score, best_section, runbook): reciprocal rank fusion over sections."""
+    rankings = [_lexical_sections(query, books),
+                _by_score(_embedding_sections(books, query_vector, vectors))]
+    return _best_per_book(reciprocal_rank_fusion(rankings), books)
 
 
 # --------------------------------------------------------------------------- #
@@ -210,15 +282,16 @@ def _excerpt(text: str) -> str:
     return text[: MAX_EXCERPT_CHARS - 3].rstrip() + "..."
 
 
-def search_runbooks(query: str | None = None, top_k: int = 2, **extra: Any) -> ToolResult:
-    """Rank runbooks for a query. Bad arguments return ok=False; no matches is ok=True."""
+def _parse_args(query: str | None, top_k: int, extra: dict[str, Any]) -> SearchRunbooksArgs | ToolResult:
     try:
-        args = SearchRunbooksArgs.model_validate({"query": query, "top_k": top_k, **extra})
+        return SearchRunbooksArgs.model_validate({"query": query, "top_k": top_k, **extra})
     except ValidationError as exc:
         return ToolResult(tool=TOOL_NAME, ok=False, error=format_validation_error(exc))
 
-    ranked = rank(args.query, load_runbooks())
-    kept = ranked[: args.top_k]
+
+def _result(ranked: list[tuple[float, str, Runbook]], top_k: int, digits: int = 3,
+            result_type: type[ToolResult] = ToolResult) -> ToolResult:
+    kept = ranked[:top_k]
     evidence = [
         Evidence(
             evidence_id=book.evidence_id,
@@ -234,10 +307,39 @@ def search_runbooks(query: str | None = None, top_k: int = 2, **extra: Any) -> T
                 # Always the full section, so look-alike families are separated even when
                 # the best-matching excerpt comes from another section.
                 "distinguish_from": book.sections["Distinguish from"],
-                "score": round(score, 3),
+                "score": round(score, digits),
             },
         )
         for score, section, book in kept
     ]
-    return ToolResult(tool=TOOL_NAME, ok=True, evidence=evidence,
-                      truncated=len(ranked) > len(kept), total_matched=len(ranked))
+    return result_type(tool=TOOL_NAME, ok=True, evidence=evidence,
+                       truncated=len(ranked) > len(kept), total_matched=len(ranked))
+
+
+def search_runbooks(query: str | None = None, top_k: int = 2, **extra: Any) -> ToolResult:
+    """Rank runbooks for a query. Bad arguments return ok=False; no matches is ok=True."""
+    args = _parse_args(query, top_k, extra)
+    if isinstance(args, ToolResult):
+        return args
+    return _result(rank(args.query, load_runbooks()), args.top_k)
+
+
+def search_runbooks_hybrid(semantic: Semantic, /, query: str | None = None, top_k: int = 2,
+                           **extra: Any) -> ToolResult:
+    """search_runbooks ranked by fused lexical and embedding ranks. `semantic` comes from the run;
+    it is positional-only, so a model argument of that name is only an unexpected argument.
+
+    If embedding fails, the lexical ranking is returned, marked "semantic": "unavailable"."""
+    args = _parse_args(query, top_k, extra)
+    if isinstance(args, ToolResult):
+        return args
+    books = load_runbooks()
+    if semantic.embedder is not None and semantic.cache is not None:
+        try:
+            vectors = section_vectors(books, semantic.embedder, semantic.cache)
+            [query_vector] = semantic.embedder.embed([args.query])
+        except Exception:  # any embedding or cache fault: lexical ranking still stands
+            pass
+        else:
+            return _result(rank_hybrid(args.query, books, query_vector, vectors), args.top_k, digits=5)
+    return _result(rank(args.query, books), args.top_k, result_type=DegradedToolResult)
