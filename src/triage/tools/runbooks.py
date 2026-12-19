@@ -46,8 +46,11 @@ STOPWORDS = frozenset(
 _TOKEN_RE = re.compile(r"[a-z0-9]+(?:_[a-z0-9]+)*")
 _FRONT_MATTER_RE = re.compile(r"^([a-z_]+):\s*(.+?)\s*$")
 
+# The report families, plus families that are reference material only (never a diagnosis).
 RunbookFamily = Literal[
-    "connection_pool_exhaustion", "disk_exhaustion", "dependency_failure", "deployment_regression"
+    "connection_pool_exhaustion", "disk_exhaustion", "dependency_failure", "deployment_regression",
+    "cache_stampede", "certificate_expiry", "dns_resolution_failure", "memory_leak",
+    "thread_pool_saturation", "slow_query_regression", "rate_limit_throttling",
 ]
 
 

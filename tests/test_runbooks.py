@@ -9,12 +9,15 @@ from pathlib import Path
 import pytest
 
 from triage.errors import PathViolation, RunbookError
+from triage.guardrails import flag_evidence
 from triage.paths import RUNBOOKS_DIR, safe_join
 from triage.tools import READ_TOOLS, tool_catalog
 from triage.tools import runbooks as rb
 from triage.tools.runbooks import REQUIRED_SECTIONS, load_runbooks, search_runbooks
 
 FAMILIES = {"connection_pool_exhaustion", "disk_exhaustion", "dependency_failure", "deployment_regression"}
+REFERENCE_FAMILIES = {"cache_stampede", "certificate_expiry", "dns_resolution_failure", "memory_leak",
+                      "thread_pool_saturation", "slow_query_regression", "rate_limit_throttling"}
 RUNBOOK_FILES = sorted(RUNBOOKS_DIR.glob("*.md"))
 
 
@@ -23,10 +26,11 @@ RUNBOOK_FILES = sorted(RUNBOOKS_DIR.glob("*.md"))
 # --------------------------------------------------------------------------- #
 def test_all_runbooks_load_with_unique_families() -> None:
     books = load_runbooks()
-    assert len(books) == 4
+    assert len(books) == 11
     families = [b.family for b in books]
-    assert sorted(families) == sorted(FAMILIES)
+    assert sorted(families) == sorted(FAMILIES | REFERENCE_FAMILIES)
     assert len(set(families)) == len(families)
+    assert len({b.id for b in books}) == len(books)
     for book in books:
         assert tuple(book.sections) == REQUIRED_SECTIONS
         assert re.fullmatch(r"\d+\.\d+", book.version)
@@ -72,6 +76,28 @@ def test_query_ranks_expected_runbook_first(query: str, expected: str) -> None:
     result = search_runbooks(query)
     assert result.ok and result.evidence
     assert result.evidence[0].evidence_id.startswith(f"RB:{expected}@")
+
+
+@pytest.mark.parametrize("family", sorted(FAMILIES))
+def test_original_runbook_title_returns_its_family_first(family: str) -> None:
+    title = next(b for b in load_runbooks() if b.family == family).title
+    result = search_runbooks(title)
+    assert result.ok and result.evidence[0].data["family"] == family
+
+
+def test_no_runbook_is_flagged_as_instruction_like() -> None:
+    for book in load_runbooks():
+        result = search_runbooks(book.title, top_k=4)
+        assert book.evidence_id in {ev.evidence_id for ev in result.evidence}
+        assert not any(ev.untrusted_flags for ev in flag_evidence(result).evidence)
+
+
+def test_reference_runbooks_name_their_nearest_original_family() -> None:
+    names = [family.replace("_", " ") for family in FAMILIES]
+    for book in load_runbooks():
+        if book.family in REFERENCE_FAMILIES:
+            text = book.sections["Distinguish from"].lower()
+            assert any(name in text for name in names), book.id
 
 
 def test_evidence_shape() -> None:
@@ -125,7 +151,9 @@ def test_top_k_and_truncation() -> None:
     one = search_runbooks("checkout-api errors latency", top_k=1)
     assert len(one.evidence) == 1 and one.truncated and one.total_matched > 1
     four = search_runbooks("checkout-api errors latency", top_k=4)
-    assert len(four.evidence) == four.total_matched and not four.truncated
+    assert len(four.evidence) == 4 and four.truncated and four.total_matched > 4
+    few = search_runbooks("certificate handshake", top_k=4)
+    assert len(few.evidence) == few.total_matched and not few.truncated
 
 
 def test_results_are_deterministic() -> None:
@@ -206,7 +234,7 @@ def _corpus_copy(tmp_path: Path, monkeypatch) -> Path:
     ("mutate", "needle"),
     [
         (lambda t: t.replace("version: 1.0", "version: one"), "version"),
-        (lambda t: t.replace("family: disk_exhaustion", "family: memory_leak"), "family"),
+        (lambda t: t.replace("family: disk_exhaustion", "family: power_outage"), "family"),
         (lambda t: t.replace("## Escalation", "## Contacts"), "sections"),
         (lambda t: t.replace("## Mitigation", "## Escalation", 1), "duplicate section"),
         (lambda t: t.replace("---\n", "", 1), "front matter"),

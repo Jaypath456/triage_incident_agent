@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from typing import get_args
 
-from triage.schemas import DraftReport, Evidence, RunState, StrictModel
+from triage.schemas import DraftReport, Evidence, Family, RunState, StrictModel
 
 MAX_ID_ECHO = 80
 MAX_PARTIAL_CONFIDENCE = 0.5
+# Families a report can diagnose. A runbook of any other family is reference material.
+REPORT_FAMILIES = frozenset(get_args(Family)) - {"none"}
 
 # Metric evidence IDs look like INC-003:M:db_pool_active:1800-1900.
 _METRIC_ID_RE = re.compile(r"^INC-\d{3}:M:([a-z0-9_]+):\d{4}-\d{4}$")
@@ -83,6 +86,12 @@ def validate_report(report: DraftReport, state: RunState) -> ValidationResult:
         if "runbook" in kinds and report.family != "none" and report.family not in runbook_families:
             errors.append(f"no cited runbook matches family {report.family!r}; cite that family's "
                           "runbook or change the family")
+        for ev in cited:
+            if ev.kind == "runbook" and ev.data.get("family") not in REPORT_FAMILIES:
+                errors.append(f"evidence_id {_show(ev.evidence_id)} is reference material for a failure "
+                              "outside the supported families and cannot be cited in a diagnosed report; "
+                              "remove it, or use status 'inconclusive' with family 'none' if it explains "
+                              "the evidence")
         needed = RULE_OUT_METRICS.get(report.family, ())
         have = _cited_metric_names(cited)
         for metric, why in needed:

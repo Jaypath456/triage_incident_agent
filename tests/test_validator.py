@@ -209,3 +209,31 @@ def test_errors_are_bounded_and_actionable(inc001) -> None:
     assert not result.ok
     assert all(len(e) < 300 for e in result.errors)
     assert any("cite only IDs from tool results" in e for e in result.errors)
+
+
+# --------------------------------------------------------------------------- #
+# Reference-only runbooks (families outside the report's Family literal)      #
+# --------------------------------------------------------------------------- #
+def _with_reference_runbook(inc001) -> tuple[RunState, list[str], str]:
+    state, complete = inc001
+    ledger = dict(state["evidence_ledger"])
+    ledger.update(ledger_from(search_runbooks("thread pool saturation in request handling", top_k=1)))
+    reference = "RB:thread-pool-saturation@1.0"
+    assert ledger[reference].data["family"] == "thread_pool_saturation"
+    return build_state("INC-001", ledger), complete, reference
+
+
+def test_diagnosed_report_cannot_cite_a_reference_runbook(inc001) -> None:
+    state, complete, reference = _with_reference_runbook(inc001)
+    result = validate_report(_report("INC-001", [*complete, reference]), state)
+    assert not result.ok and len(result.errors) == 1
+    assert reference in result.errors[0] and "cannot be cited in a diagnosed report" in result.errors[0]
+    assert validate_report(_report("INC-001", complete), state).ok  # retrieved but not cited is fine
+
+
+def test_inconclusive_report_may_cite_a_reference_runbook(inc001) -> None:
+    state, complete, reference = _with_reference_runbook(inc001)
+    report = _report("INC-001", [complete[0], reference], status="inconclusive", family="none",
+                     confidence=0.4)
+    result = validate_report(report, state)
+    assert result.ok, result.errors
