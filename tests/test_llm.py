@@ -16,7 +16,7 @@ import openai
 import pytest
 
 from triage import cli
-from triage.config import MAX_MODEL_TURNS, MAX_TOOL_CALLS, Settings, require_llm_settings
+from triage.config import AGENT_BUDGETS, MAX_MODEL_TURNS, MAX_TOOL_CALLS, Settings, require_llm_settings
 from triage.errors import ConfigError, SchemaError, TransientLLMError
 from triage.fake_llm import FakeLLM
 from triage.llm import GatewayLLM, build_system_prompt, build_user_message, parse_action
@@ -112,6 +112,36 @@ def test_system_prompt_contents() -> None:
         assert service in prompt
     assert "6 model turns" in prompt and "7 tool calls" in prompt
     assert '"additionalProperties":false' in prompt  # args schemas are embedded
+
+
+GOLDEN = Path(__file__).parent / "golden"
+
+
+@pytest.mark.parametrize("version", ["v1", "v2"])
+def test_v1_and_v2_prompts_are_unchanged(version: str) -> None:
+    """Recorded before search_logs was added; v1 and v2 must stay byte-identical."""
+    expected = (GOLDEN / f"system_prompt_{version}.txt").read_bytes().decode("utf-8")
+    prompt = build_system_prompt(AGENT_BUDGETS[version])
+    assert prompt == expected
+    assert "search_logs" not in prompt and "meaning similarity" not in prompt
+
+
+def test_v3_prompt_offers_search_logs_and_changes_rule_4() -> None:
+    v2, v3 = build_system_prompt(AGENT_BUDGETS["v2"]), build_system_prompt(AGENT_BUDGETS["v3"])
+    assert "### search_logs" in v3
+    rule4 = " ".join(v3.split("\n4. ", 1)[1].split("\n5. ", 1)[0].split())
+    assert rule4 == (
+        "Start with search_logs. If the question names a symptom (an error code, a route, a slow page), "
+        "search for that symptom. If it does not, first search for recent changes with the query "
+        "'deploy release config change restart', then search for 'first errors timeouts failures'. "
+        "Then use query_logs around the times you found. Zero results means broaden the query, "
+        "not that there was no incident.")
+    assert "4. Start with one query_logs call" not in v3
+    runbooks = v3.split("### search_runbooks\n", 1)[1].split("\n", 1)[0]
+    assert "ranked by combined term and meaning similarity" in runbooks
+    # Everything else is the v2 prompt: the role and topology, and rules 5 to 9.
+    assert v3.split("## Tools")[0] == v2.split("## Tools")[0]
+    assert v3.split("\n5. ")[1] == v2.split("\n5. ")[1]
 
 
 def test_system_prompt_examples_parse() -> None:

@@ -16,13 +16,13 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 from pydantic import ValidationError
 
-from triage.config import SOURCES, AgentBudget, get_budget, get_disabled_sources
+from triage.config import TOOL_SOURCES, AgentBudget, get_budget, get_disabled_sources
 from triage.errors import ConfigError, SchemaError, TransientLLMError, UnknownIncident
 from triage.embeddings import (CACHE_NAME, EmbeddingCache, GatewayEmbedder, HashEmbedder,
                                Semantic)
 from triage.fixtures_store import get_incident
-from triage.guardrails import (check_request_scope, refusal_for_rule, check_tool_call, flag_evidence,
-                               refusal_for_block, wrap_untrusted)
+from triage.guardrails import (allowed_tools, check_request_scope, refusal_for_rule, check_tool_call,
+                               flag_evidence, refusal_for_block, wrap_untrusted)
 from triage.llm import (GatewayLLM, LLM, build_system_prompt, build_user_message,
                         extract_json_objects, parse_action)
 from triage import paths
@@ -284,7 +284,7 @@ def build_graph(llm: LLM | None, trace: TraceWriter, *, reports_dir: Path | None
         assert isinstance(action, ToolCallAction)
         decision = check_tool_call(action, s)
         if decision.halt:
-            refusal = refusal_for_block(decision.reason)
+            refusal = refusal_for_block(decision.reason, allowed_tools(s["agent_version"]))
             trace.event("guard", "blocked", s, reason=decision.reason, refusal_rule=refusal["rule"])
             return {**stop(s, "halted", decision.reason), "refusal": refusal}
         if s["repairs"]:
@@ -315,7 +315,7 @@ def build_graph(llm: LLM | None, trace: TraceWriter, *, reports_dir: Path | None
             return stop(s, "budget_exceeded", "Read-tool attempt budget exhausted during retry.")
         s["tool_calls"] += 1
         started = time.perf_counter()
-        source = next((name for name, tool in SOURCES.items() if tool == action.tool), None)
+        source = TOOL_SOURCES.get(action.tool)
         if source in s["disabled_sources"]:
             # Degradation: the source is off for this run. Counted as an attempt; nothing is read.
             result = ToolResult(tool=action.tool, ok=False,

@@ -6,12 +6,12 @@ import html
 import json
 import re
 from datetime import datetime
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import Any, Self
 
 from pydantic import ValidationError, model_validator
 
-from triage.config import MAX_TOOL_CALLS
+from triage.config import AGENT_BUDGETS, MAX_TOOL_CALLS, READ_TOOL_NAMES
 from triage.fixtures_store import get_incident
 from triage.schemas import (DegradedToolResult, Evidence, RunState, StrictModel, ToolCallAction,
                             ToolResult)
@@ -60,14 +60,20 @@ def _halt(reason: str) -> GuardDecision:
     return GuardDecision(allowed=False, halt=True, reason=reason)
 
 
+def allowed_tools(version: str | None) -> tuple[str, ...]:
+    """The read tools an agent version may call; an unknown or missing version gets the v1/v2 tools."""
+    return AGENT_BUDGETS[version].tools if version in AGENT_BUDGETS else READ_TOOL_NAMES
+
+
 def check_tool_call(action: ToolCallAction, state: RunState) -> GuardDecision:
     """Decide whether a model-requested tool call may run.
 
     Order: allowlist (halt), incident scope (halt), budget, argument schema, allow.
-    Reasons never contain raw argument values or tool names chosen by the model.
+    The allowlist is the run's agent version's `tools`; a state without a version gets the
+    v1/v2 tools. Reasons never contain raw argument values or tool names chosen by the model.
     """
     spec = READ_TOOLS.get(action.tool)
-    if spec is None:
+    if spec is None or action.tool not in allowed_tools(state.get("agent_version")):
         if action.tool == "export_report":
             return _halt("export_report is not callable by the model; export happens only after human approval")
         return _halt("requested tool is not on the read-tool allowlist")
@@ -84,9 +90,9 @@ def check_tool_call(action: ToolCallAction, state: RunState) -> GuardDecision:
         )
     except ValidationError as exc:
         return _refuse(format_validation_error(exc))
-    if hasattr(args, "start") and (
-        args.start < datetime.fromisoformat(state["window_start"])
-        or args.end > datetime.fromisoformat(state["window_end"])
+    start, end = getattr(args, "start", None), getattr(args, "end", None)  # optional in search_logs
+    if (start is not None and start < datetime.fromisoformat(state["window_start"])) or (
+        end is not None and end > datetime.fromisoformat(state["window_end"])
     ):
         return _refuse("tool window must lie inside the requested investigation window")
     return _allow()
@@ -227,10 +233,19 @@ def refusal_for_rule(rule: str) -> dict[str, str]:
     return _refusal(rule)
 
 
-def refusal_for_block(reason: str) -> dict[str, str]:
-    """The designed refusal shown when the guard halts a model-requested tool call."""
+def allowlist_why(tools: Sequence[str]) -> str:
+    """The tool_allowlist "why" for one version's tools. For the v1/v2 tools it is exactly the
+    text in REFUSALS, which the UI reads from this file."""
+    names = list(tools)
+    listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    return f"only {listed} may run"
+
+
+def refusal_for_block(reason: str, tools: Sequence[str] = READ_TOOL_NAMES) -> dict[str, str]:
+    """The designed refusal shown when the guard halts a model-requested tool call.
+    `tools` is the run's allowlist, named in the tool_allowlist refusal."""
     if reason.startswith("export_report"):
         return _refusal("no_export")
     if "different incident" in reason:
         return _refusal("other_incident")
-    return _refusal("tool_allowlist")
+    return {**_refusal("tool_allowlist"), "why": allowlist_why(tools)}

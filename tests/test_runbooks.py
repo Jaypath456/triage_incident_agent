@@ -272,7 +272,7 @@ def test_empty_corpus_raises(tmp_path: Path, monkeypatch) -> None:
 # Registry                                                                    #
 # --------------------------------------------------------------------------- #
 def test_registered_as_read_tool() -> None:
-    assert set(READ_TOOLS) == {"query_logs", "query_metrics", "search_runbooks"}
+    assert set(READ_TOOLS) == {"query_logs", "query_metrics", "search_runbooks", "search_logs"}
     assert "export_report" not in READ_TOOLS
     entry = next(t for t in tool_catalog() if t["name"] == "search_runbooks")
     assert entry["parameters"]["required"] == ["query"]

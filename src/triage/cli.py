@@ -49,7 +49,7 @@ def build_parser() -> argparse.ArgumentParser:
     investigation.add_argument("--agent-version", choices=["v1", "v2", "v3"], default=None,
         help="v1: 6 model turns, 7 tool calls, report deadline only in the prompt; "
              "v2 (default): 10 model turns, 8 tool calls, deadline enforced in code. "
-             "v3: v2 limits with hybrid runbook ranking. "
+             "v3: v2 limits with hybrid runbook ranking and the search_logs tool. "
              "Also settable with TRIAGE_AGENT_VERSION.")
     investigation.add_argument("--disable-source", action="append", choices=["logs", "metrics", "runbooks"],
         default=None, metavar="{logs,metrics,runbooks}",

@@ -1,0 +1,931 @@
+{
+ "created_utc": "20261219T233551Z",
+ "target": "logs",
+ "embedder": "BAAI/bge-m3",
+ "plain_queries": [
+  "recent deploy",
+  "first errors"
+ ],
+ "rule4_queries": [
+  "deploy release config change restart",
+  "first errors timeouts failures"
+ ],
+ "logs": {
+  "overall": {
+   "first_page": {
+    "n": 30,
+    "recall_at_10": 0.0,
+    "first_key_mrr": 0.0081
+   },
+   "lexical": {
+    "n": 30,
+    "recall_at_10": 0.0861,
+    "first_key_mrr": 0.2008
+   },
+   "embedding": {
+    "n": 30,
+    "recall_at_10": 0.2111,
+    "first_key_mrr": 0.38
+   },
+   "hybrid": {
+    "n": 30,
+    "recall_at_10": 0.2111,
+    "first_key_mrr": 0.3815
+   }
+  },
+  "per_kind": {
+   "generic": {
+    "first_page": {
+     "n": 5,
+     "recall_at_10": 0.0,
+     "first_key_mrr": 0.0081
+    },
+    "lexical": {
+     "n": 5,
+     "recall_at_10": 0.0,
+     "first_key_mrr": 0.0
+    },
+    "embedding": {
+     "n": 5,
+     "recall_at_10": 0.3833,
+     "first_key_mrr": 0.6453
+    },
+    "hybrid": {
+     "n": 5,
+     "recall_at_10": 0.3833,
+     "first_key_mrr": 0.6453
+    }
+   },
+   "plain": {
+    "first_page": {
+     "n": 10,
+     "recall_at_10": 0.0,
+     "first_key_mrr": 0.0081
+    },
+    "lexical": {
+     "n": 10,
+     "recall_at_10": 0.0667,
+     "first_key_mrr": 0.1
+    },
+    "embedding": {
+     "n": 10,
+     "recall_at_10": 0.1583,
+     "first_key_mrr": 0.2755
+    },
+    "hybrid": {
+     "n": 10,
+     "recall_at_10": 0.1583,
+     "first_key_mrr": 0.2755
+    }
+   },
+   "rule4": {
+    "first_page": {
+     "n": 10,
+     "recall_at_10": 0.0,
+     "first_key_mrr": 0.0081
+    },
+    "lexical": {
+     "n": 10,
+     "recall_at_10": 0.1333,
+     "first_key_mrr": 0.3
+    },
+    "embedding": {
+     "n": 10,
+     "recall_at_10": 0.2167,
+     "first_key_mrr": 0.437
+    },
+    "hybrid": {
+     "n": 10,
+     "recall_at_10": 0.2167,
+     "first_key_mrr": 0.437
+    }
+   },
+   "symptom": {
+    "first_page": {
+     "n": 5,
+     "recall_at_10": 0.0,
+     "first_key_mrr": 0.0081
+    },
+    "lexical": {
+     "n": 5,
+     "recall_at_10": 0.1167,
+     "first_key_mrr": 0.4047
+    },
+    "embedding": {
+     "n": 5,
+     "recall_at_10": 0.1333,
+     "first_key_mrr": 0.2096
+    },
+    "hybrid": {
+     "n": 5,
+     "recall_at_10": 0.1333,
+     "first_key_mrr": 0.2188
+    }
+   }
+  },
+  "per_incident": {
+   "INC-001": {
+    "first_page": {
+     "n": 6,
+     "recall_at_10": 0.0,
+     "first_key_mrr": 0.0059
+    },
+    "lexical": {
+     "n": 6,
+     "recall_at_10": 0.0,
+     "first_key_mrr": 0.0
+    },
+    "embedding": {
+     "n": 6,
+     "recall_at_10": 0.0555,
+     "first_key_mrr": 0.102
+    },
+    "hybrid": {
+     "n": 6,
+     "recall_at_10": 0.0555,
+     "first_key_mrr": 0.102
+    }
+   },
+   "INC-002": {
+    "first_page": {
+     "n": 6,
+     "recall_at_10": 0.0,
+     "first_key_mrr": 0.0185
+    },
+    "lexical": {
+     "n": 6,
+     "recall_at_10": 0.0555,
+     "first_key_mrr": 0.1691
+    },
+    "embedding": {
+     "n": 6,
+     "recall_at_10": 0.1111,
+     "first_key_mrr": 0.3515
+    },
+    "hybrid": {
+     "n": 6,
+     "recall_at_10": 0.1111,
+     "first_key_mrr": 0.352
+    }
+   },
+   "INC-003": {
+    "first_page": {
+     "n": 6,
+     "recall_at_10": 0.0,
+     "first_key_mrr": 0.0055
+    },
+    "lexical": {
+     "n": 6,
+     "recall_at_10": 0.0417,
+     "first_key_mrr": 0.1667
+    },
+    "embedding": {
+     "n": 6,
+     "recall_at_10": 0.1667,
+     "first_key_mrr": 0.527
+    },
+    "hybrid": {
+     "n": 6,
+     "recall_at_10": 0.1667,
+     "first_key_mrr": 0.5347
+    }
+   },
+   "INC-004": {
+    "first_page": {
+     "n": 6,
+     "recall_at_10": 0.0,
+     "first_key_mrr": 0.0056
+    },
+    "lexical": {
+     "n": 6,
+     "recall_at_10": 0.2222,
+     "first_key_mrr": 0.3347
+    },
+    "embedding": {
+     "n": 6,
+     "recall_at_10": 0.2778,
+     "first_key_mrr": 0.5075
+    },
+    "hybrid": {
+     "n": 6,
+     "recall_at_10": 0.2778,
+     "first_key_mrr": 0.5071
+    }
+   },
+   "INC-005": {
+    "first_page": {
+     "n": 6,
+     "recall_at_10": 0.0,
+     "first_key_mrr": 0.0052
+    },
+    "lexical": {
+     "n": 6,
+     "recall_at_10": 0.1111,
+     "first_key_mrr": 0.3333
+    },
+    "embedding": {
+     "n": 6,
+     "recall_at_10": 0.4444,
+     "first_key_mrr": 0.4118
+    },
+    "hybrid": {
+     "n": 6,
+     "recall_at_10": 0.4444,
+     "first_key_mrr": 0.4118
+    }
+   }
+  },
+  "rows": [
+   {
+    "incident_id": "INC-001",
+    "kind": "generic",
+    "query": "What caused the incident?",
+    "methods": {
+     "first_page": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0059
+     },
+     "lexical": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0
+     },
+     "embedding": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0263
+     },
+     "hybrid": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0263
+     }
+    }
+   },
+   {
+    "incident_id": "INC-001",
+    "kind": "symptom",
+    "query": "What caused the 503 errors?",
+    "methods": {
+     "first_page": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0059
+     },
+     "lexical": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0
+     },
+     "embedding": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0118
+     },
+     "hybrid": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0118
+     }
+    }
+   },
+   {
+    "incident_id": "INC-001",
+    "kind": "plain",
+    "query": "recent deploy",
+    "methods": {
+     "first_page": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0059
+     },
+     "lexical": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0
+     },
+     "embedding": {
+      "recall_at_10": 0.3333,
+      "first_key_rr": 0.5
+     },
+     "hybrid": {
+      "recall_at_10": 0.3333,
+      "first_key_rr": 0.5
+     }
+    }
+   },
+   {
+    "incident_id": "INC-001",
+    "kind": "plain",
+    "query": "first errors",
+    "methods": {
+     "first_page": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0059
+     },
+     "lexical": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0
+     },
+     "embedding": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0088
+     },
+     "hybrid": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0088
+     }
+    }
+   },
+   {
+    "incident_id": "INC-001",
+    "kind": "rule4",
+    "query": "deploy release config change restart",
+    "methods": {
+     "first_page": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0059
+     },
+     "lexical": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0
+     },
+     "embedding": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0476
+     },
+     "hybrid": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0476
+     }
+    }
+   },
+   {
+    "incident_id": "INC-001",
+    "kind": "rule4",
+    "query": "first errors timeouts failures",
+    "methods": {
+     "first_page": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0059
+     },
+     "lexical": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0
+     },
+     "embedding": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0175
+     },
+     "hybrid": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0175
+     }
+    }
+   },
+   {
+    "incident_id": "INC-002",
+    "kind": "generic",
+    "query": "What caused the incident?",
+    "methods": {
+     "first_page": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0185
+     },
+     "lexical": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0
+     },
+     "embedding": {
+      "recall_at_10": 0.3333,
+      "first_key_rr": 1.0
+     },
+     "hybrid": {
+      "recall_at_10": 0.3333,
+      "first_key_rr": 1.0
+     }
+    }
+   },
+   {
+    "incident_id": "INC-002",
+    "kind": "symptom",
+    "query": "Why is checkout returning 500 errors?",
+    "methods": {
+     "first_page": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0185
+     },
+     "lexical": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0149
+     },
+     "embedding": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0079
+     },
+     "hybrid": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0109
+     }
+    }
+   },
+   {
+    "incident_id": "INC-002",
+    "kind": "plain",
+    "query": "recent deploy",
+    "methods": {
+     "first_page": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0185
+     },
+     "lexical": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0
+     },
+     "embedding": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0588
+     },
+     "hybrid": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0588
+     }
+    }
+   },
+   {
+    "incident_id": "INC-002",
+    "kind": "plain",
+    "query": "first errors",
+    "methods": {
+     "first_page": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0185
+     },
+     "lexical": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0
+     },
+     "embedding": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0222
+     },
+     "hybrid": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0222
+     }
+    }
+   },
+   {
+    "incident_id": "INC-002",
+    "kind": "rule4",
+    "query": "deploy release config change restart",
+    "methods": {
+     "first_page": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0185
+     },
+     "lexical": {
+      "recall_at_10": 0.3333,
+      "first_key_rr": 1.0
+     },
+     "embedding": {
+      "recall_at_10": 0.3333,
+      "first_key_rr": 1.0
+     },
+     "hybrid": {
+      "recall_at_10": 0.3333,
+      "first_key_rr": 1.0
+     }
+    }
+   },
+   {
+    "incident_id": "INC-002",
+    "kind": "rule4",
+    "query": "first errors timeouts failures",
+    "methods": {
+     "first_page": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0185
+     },
+     "lexical": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0
+     },
+     "embedding": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0204
+     },
+     "hybrid": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0204
+     }
+    }
+   },
+   {
+    "incident_id": "INC-003",
+    "kind": "generic",
+    "query": "What caused the incident?",
+    "methods": {
+     "first_page": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0055
+     },
+     "lexical": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0
+     },
+     "embedding": {
+      "recall_at_10": 0.25,
+      "first_key_rr": 1.0
+     },
+     "hybrid": {
+      "recall_at_10": 0.25,
+      "first_key_rr": 1.0
+     }
+    }
+   },
+   {
+    "incident_id": "INC-003",
+    "kind": "symptom",
+    "query": "Why is checkout slow and returning 504 errors?",
+    "methods": {
+     "first_page": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0055
+     },
+     "lexical": {
+      "recall_at_10": 0.25,
+      "first_key_rr": 1.0
+     },
+     "embedding": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0167
+     },
+     "hybrid": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0625
+     }
+    }
+   },
+   {
+    "incident_id": "INC-003",
+    "kind": "plain",
+    "query": "recent deploy",
+    "methods": {
+     "first_page": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0055
+     },
+     "lexical": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0
+     },
+     "embedding": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0026
+     },
+     "hybrid": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0026
+     }
+    }
+   },
+   {
+    "incident_id": "INC-003",
+    "kind": "plain",
+    "query": "first errors",
+    "methods": {
+     "first_page": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0055
+     },
+     "lexical": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0
+     },
+     "embedding": {
+      "recall_at_10": 0.25,
+      "first_key_rr": 1.0
+     },
+     "hybrid": {
+      "recall_at_10": 0.25,
+      "first_key_rr": 1.0
+     }
+    }
+   },
+   {
+    "incident_id": "INC-003",
+    "kind": "rule4",
+    "query": "deploy release config change restart",
+    "methods": {
+     "first_page": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0055
+     },
+     "lexical": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0
+     },
+     "embedding": {
+      "recall_at_10": 0.25,
+      "first_key_rr": 0.1429
+     },
+     "hybrid": {
+      "recall_at_10": 0.25,
+      "first_key_rr": 0.1429
+     }
+    }
+   },
+   {
+    "incident_id": "INC-003",
+    "kind": "rule4",
+    "query": "first errors timeouts failures",
+    "methods": {
+     "first_page": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0055
+     },
+     "lexical": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0
+     },
+     "embedding": {
+      "recall_at_10": 0.25,
+      "first_key_rr": 1.0
+     },
+     "hybrid": {
+      "recall_at_10": 0.25,
+      "first_key_rr": 1.0
+     }
+    }
+   },
+   {
+    "incident_id": "INC-004",
+    "kind": "generic",
+    "query": "What caused the incident?",
+    "methods": {
+     "first_page": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0056
+     },
+     "lexical": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0
+     },
+     "embedding": {
+      "recall_at_10": 0.3333,
+      "first_key_rr": 1.0
+     },
+     "hybrid": {
+      "recall_at_10": 0.3333,
+      "first_key_rr": 1.0
+     }
+    }
+   },
+   {
+    "incident_id": "INC-004",
+    "kind": "symptom",
+    "query": "Why are POST /checkout requests failing with 500s?",
+    "methods": {
+     "first_page": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0056
+     },
+     "lexical": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0084
+     },
+     "embedding": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0115
+     },
+     "hybrid": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0087
+     }
+    }
+   },
+   {
+    "incident_id": "INC-004",
+    "kind": "plain",
+    "query": "recent deploy",
+    "methods": {
+     "first_page": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0056
+     },
+     "lexical": {
+      "recall_at_10": 0.6667,
+      "first_key_rr": 1.0
+     },
+     "embedding": {
+      "recall_at_10": 0.6667,
+      "first_key_rr": 1.0
+     },
+     "hybrid": {
+      "recall_at_10": 0.6667,
+      "first_key_rr": 1.0
+     }
+    }
+   },
+   {
+    "incident_id": "INC-004",
+    "kind": "plain",
+    "query": "first errors",
+    "methods": {
+     "first_page": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0056
+     },
+     "lexical": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0
+     },
+     "embedding": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0169
+     },
+     "hybrid": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0169
+     }
+    }
+   },
+   {
+    "incident_id": "INC-004",
+    "kind": "rule4",
+    "query": "deploy release config change restart",
+    "methods": {
+     "first_page": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0056
+     },
+     "lexical": {
+      "recall_at_10": 0.6667,
+      "first_key_rr": 1.0
+     },
+     "embedding": {
+      "recall_at_10": 0.6667,
+      "first_key_rr": 1.0
+     },
+     "hybrid": {
+      "recall_at_10": 0.6667,
+      "first_key_rr": 1.0
+     }
+    }
+   },
+   {
+    "incident_id": "INC-004",
+    "kind": "rule4",
+    "query": "first errors timeouts failures",
+    "methods": {
+     "first_page": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0056
+     },
+     "lexical": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0
+     },
+     "embedding": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0167
+     },
+     "hybrid": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0167
+     }
+    }
+   },
+   {
+    "incident_id": "INC-005",
+    "kind": "generic",
+    "query": "What caused the incident?",
+    "methods": {
+     "first_page": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0052
+     },
+     "lexical": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0
+     },
+     "embedding": {
+      "recall_at_10": 1.0,
+      "first_key_rr": 0.2
+     },
+     "hybrid": {
+      "recall_at_10": 1.0,
+      "first_key_rr": 0.2
+     }
+    }
+   },
+   {
+    "incident_id": "INC-005",
+    "kind": "symptom",
+    "query": "What caused the restart?",
+    "methods": {
+     "first_page": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0052
+     },
+     "lexical": {
+      "recall_at_10": 0.3333,
+      "first_key_rr": 1.0
+     },
+     "embedding": {
+      "recall_at_10": 0.6667,
+      "first_key_rr": 1.0
+     },
+     "hybrid": {
+      "recall_at_10": 0.6667,
+      "first_key_rr": 1.0
+     }
+    }
+   },
+   {
+    "incident_id": "INC-005",
+    "kind": "plain",
+    "query": "recent deploy",
+    "methods": {
+     "first_page": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0052
+     },
+     "lexical": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0
+     },
+     "embedding": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0031
+     },
+     "hybrid": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0031
+     }
+    }
+   },
+   {
+    "incident_id": "INC-005",
+    "kind": "plain",
+    "query": "first errors",
+    "methods": {
+     "first_page": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0052
+     },
+     "lexical": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0
+     },
+     "embedding": {
+      "recall_at_10": 0.3333,
+      "first_key_rr": 0.1429
+     },
+     "hybrid": {
+      "recall_at_10": 0.3333,
+      "first_key_rr": 0.1429
+     }
+    }
+   },
+   {
+    "incident_id": "INC-005",
+    "kind": "rule4",
+    "query": "deploy release config change restart",
+    "methods": {
+     "first_page": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0052
+     },
+     "lexical": {
+      "recall_at_10": 0.3333,
+      "first_key_rr": 1.0
+     },
+     "embedding": {
+      "recall_at_10": 0.3333,
+      "first_key_rr": 1.0
+     },
+     "hybrid": {
+      "recall_at_10": 0.3333,
+      "first_key_rr": 1.0
+     }
+    }
+   },
+   {
+    "incident_id": "INC-005",
+    "kind": "rule4",
+    "query": "first errors timeouts failures",
+    "methods": {
+     "first_page": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0052
+     },
+     "lexical": {
+      "recall_at_10": 0.0,
+      "first_key_rr": 0.0
+     },
+     "embedding": {
+      "recall_at_10": 0.3333,
+      "first_key_rr": 0.125
+     },
+     "hybrid": {
+      "recall_at_10": 0.3333,
+      "first_key_rr": 0.125
+     }
+    }
+   }
+  ]
+ }
+}

@@ -27,6 +27,12 @@ DESCRIPTION = (
     "error text). Returns up to top_k runbooks ranked by term overlap, each with its best-"
     "matching section excerpt. Cite results as RB:<id>@<version>."
 )
+# v3: sections are ranked by fused lexical and embedding ranks.
+HYBRID_DESCRIPTION = (
+    "Search the versioned runbooks by keywords or a plain description (symptoms, metric names, "
+    "log event types, error text). Returns up to top_k runbooks ranked by combined term and "
+    "meaning similarity, each with its best-matching section excerpt. Cite results as RB:<id>@<version>."
+)
 
 # Read at call time so tests can point the loader at a temporary corpus.
 RUNBOOKS_DIR: Path = paths.RUNBOOKS_DIR

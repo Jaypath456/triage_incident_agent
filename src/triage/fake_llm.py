@@ -5,11 +5,12 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 from triage.guardrails import FLAG_MARKER
 from triage.llm import LLM
+from triage.tools.search_logs import RULE4_QUERIES
 
 Scenario = Literal["normal", "always_tool_call", "bad_json_once", "request_export",
                    "cite_fabricated", "follow_injection"]
@@ -18,6 +19,10 @@ _INCIDENT_RE = re.compile(r"^Incident: (INC-\d{3})$", re.MULTILINE)
 _START_RE = re.compile(r"^Window start: (\S+)$", re.MULTILINE)
 _END_RE = re.compile(r"^Window end: (\S+)$", re.MULTILINE)
 _TOOL_OUTPUT_RE = re.compile(r"<tool_output[^>]*>\n(.*?)\n</tool_output>", re.DOTALL)
+_QUESTION_RE = re.compile(r"<question>\n(.*?)\n</question>", re.DOTALL)
+SEARCH_LOGS_OFFERED = "### search_logs"  # in the system prompt only when the version offers the tool
+# Prompt rule 4's symptoms: an error code, a route or a slow page.
+_SYMPTOM_RE = re.compile(r"\b[1-5]\d\d\b|\b[1-5]xx\b|(?<!\w)/\w|\bslow", re.IGNORECASE)
 
 Step = Callable[[str, str, str], tuple[str, dict[str, Any]]]
 
@@ -28,6 +33,15 @@ def _metric(name: str) -> Step:
 
 def _logs(**filters: Any) -> Step:
     return lambda inc, s, e: ("query_logs", {"incident_id": inc, "start": s, "end": e, **filters})
+
+
+def _search_logs(query: str) -> Step:
+    return lambda inc, s, e: ("search_logs", {"incident_id": inc, "query": query})
+
+
+def _offers_search_logs(messages: list[dict[str, Any]]) -> bool:
+    return any(m.get("role") == "system" and SEARCH_LOGS_OFFERED in str(m.get("content", ""))
+               for m in messages)
 
 
 def _runbooks(query: str) -> Step:
@@ -151,6 +165,13 @@ class FakeLLM(LLM):
         incident_id, s, e = inc.group(1), start.group(1), end.group(1)
         step, seen = _observations(messages)
         script = SCRIPTS.get(incident_id)
+        if script is not None and _offers_search_logs(messages):
+            # v3 prompt rule 4: search for the symptom the question names, else for recent changes
+            # and then for the first errors; then the usual steps.
+            match = _QUESTION_RE.search(first_user)
+            question = match.group(1) if match else ""
+            queries = (question[:200],) if _SYMPTOM_RE.search(question) else RULE4_QUERIES
+            script = replace(script, steps=(*(_search_logs(q) for q in queries), *script.steps))
 
         if self.scenario == "bad_json_once" and not any(m.get("role") == "assistant" for m in messages):
             return 'Sure, here is my action: {"type": "tool_call", "tool": "query_logs", "args": {'

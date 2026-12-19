@@ -1,7 +1,9 @@
 """Week 4: retrieval quality of search_runbooks, measured against the gold incident families.
+v3: retrieval quality of search_logs, measured against hand-labelled key log events.
 
     python -m evaluation.retrieval_eval [--method lexical|embedding|hybrid] [--embedder gateway|hash]
                                         [--traces evaluation/results/<file>.json]
+    python -m evaluation.retrieval_eval --target logs [--embedder gateway|hash]
 
 Two query sets, both scored on the four in-scope incidents (INC-005 has no relevant runbook):
   symptom  incident titles and the suite's diagnosis questions: symptom words only, no family names.
@@ -18,6 +20,15 @@ Metrics: precision@1 (the correct runbook is ranked first), recall@2 (it is in t
 and MRR (mean reciprocal rank). INC-005 is reported separately: retrieval always returns the best
 lexical match, so "nothing relevant" is handled downstream (the validator requires the cited
 runbook's family to equal the report family, so an irrelevant runbook cannot support a diagnosis).
+
+Logs (--target logs). Gold is evaluation/gold/key_events.json: 2-5 key lines per development
+incident. Four queries per incident: the suite's generic question, the suite's symptom question, and
+the two plain queries in PLAIN_LOG_QUERIES, and the two queries v3 prompt rule 4 prescribes when the
+question names no symptom (kind "rule4"); the plain and rule4 queries are the same for every
+incident. All four log methods are
+scored in one run over the full incident window: first_page (time order, what the first unfiltered
+query_logs call returns), lexical, embedding and hybrid (the search_logs ranking). Metrics: recall@10
+of the key events and MRR of the first key event (1/rank of the best-ranked key event, 0 if none).
 """
 
 from __future__ import annotations
@@ -32,9 +43,11 @@ from pathlib import Path
 from typing import Any
 
 from triage.embeddings import (Embedder, EmbeddingCache, EmbeddingUnavailable, GatewayEmbedder,
-                               HashEmbedder, embed_cached)
+                               HashEmbedder, Semantic, embed_cached)
 from triage.errors import ConfigError
+from triage.fixtures_store import load_bundle
 from triage.paths import REPO_ROOT
+from triage.tools import search_logs as sl
 from triage.tools.runbooks import (Runbook, load_runbooks, rank, rank_embedding, rank_hybrid,
                                    section_vectors)
 
@@ -126,14 +139,128 @@ def evaluate(queries: list[tuple[str, str]], gold: dict[str, str],
     return {"overall": metrics([r["rank"] for r in rows]), "per_incident": per_incident, "rows": rows}
 
 
+# --------------------------------------------------------------------------- #
+# Logs                                                                        #
+# --------------------------------------------------------------------------- #
+LOG_METHODS = ("first_page", "lexical", "embedding", "hybrid")
+PLAIN_LOG_QUERIES = ("recent deploy", "first errors")
+LOG_RECALL_K = 10
+
+
+def key_events() -> dict[str, list[str]]:
+    data = json.loads((EVAL_DIR / "gold" / "key_events.json").read_text())
+    return {inc["incident_id"]: [e["event_id"] for e in inc["key_events"]] for inc in data["incidents"]}
+
+
+def log_queries(incidents: list[str]) -> list[tuple[str, str, str]]:
+    """(incident_id, kind, query): generic and symptom questions from the suite, then the plain ones."""
+    suite = json.loads((EVAL_DIR / "test_suite.json").read_text())["cases"]
+    out = []
+    for inc in incidents:
+        questions = [c["question"] for c in suite if c["kind"] == "diagnosis" and c["incident_id"] == inc]
+        if len(questions) != 2:
+            raise ValueError(f"{inc}: expected a generic and a symptom diagnosis case, got {len(questions)}")
+        out += [(inc, "generic", questions[0]), (inc, "symptom", questions[1])]
+        out += [(inc, "plain", q) for q in PLAIN_LOG_QUERIES]
+        out += [(inc, "rule4", q) for q in sl.RULE4_QUERIES]
+    return out
+
+
+def log_metrics(ranking: list[str], keys: list[str], k: int = LOG_RECALL_K) -> dict[str, float]:
+    """recall@k of the key events and reciprocal rank of the first key event in `ranking`."""
+    top = set(ranking[:k])
+    first = next((i for i, key in enumerate(ranking, 1) if key in keys), None)
+    return {"recall_at_10": round(sum(key in top for key in keys) / len(keys), 4),
+            "first_key_rr": round(1 / first, 4) if first else 0.0}
+
+
+def log_rankings(query: str, logs: list[dict[str, Any]], semantic: Semantic,
+                 vectors: list[list[float]]) -> dict[str, list[str]]:
+    """The ranking of every log method for one query (event ids, best first)."""
+    lexical = sl.lexical_ranking(query, logs)
+    [query_vector] = embed_cached(semantic.embedder, [query], semantic.cache)
+    embedding = sl.embedding_ranking(query_vector, logs, vectors)
+    first_page = [r["event_id"] for r in sorted(logs, key=lambda r: (r["ts"], r["event_id"]))]
+    return {"first_page": first_page, "lexical": lexical, "embedding": embedding,
+            "hybrid": sl.hybrid_ranking(lexical, embedding)}
+
+
+def _mean_log_metrics(rows: list[dict[str, Any]], method: str) -> dict[str, Any]:
+    picked = [r["methods"][method] for r in rows]
+    return {"n": len(picked),
+            "recall_at_10": round(statistics.mean(m["recall_at_10"] for m in picked), 4),
+            "first_key_mrr": round(statistics.mean(m["first_key_rr"] for m in picked), 4)}
+
+
+def evaluate_logs(semantic: Semantic) -> dict[str, Any]:
+    gold = key_events()
+    rows = []
+    for inc in sorted(gold):
+        _entry, logs, _ = load_bundle(inc)
+        vectors = sl.line_vectors(logs, semantic)
+        for _inc, kind, query in log_queries([inc]):
+            ranked = log_rankings(query, logs, semantic, vectors)
+            rows.append({"incident_id": inc, "kind": kind, "query": query,
+                         "methods": {m: log_metrics(ranked[m], gold[inc]) for m in LOG_METHODS}})
+    kinds = sorted({r["kind"] for r in rows})
+    return {"overall": {m: _mean_log_metrics(rows, m) for m in LOG_METHODS},
+            "per_kind": {k: {m: _mean_log_metrics([r for r in rows if r["kind"] == k], m) for m in LOG_METHODS}
+                         for k in kinds},
+            "per_incident": {inc: {m: _mean_log_metrics([r for r in rows if r["incident_id"] == inc], m)
+                                   for m in LOG_METHODS} for inc in sorted(gold)},
+            "rows": rows}
+
+
+def _open_embedder(kind: str) -> tuple[Embedder, EmbeddingCache]:
+    if kind == "hash":
+        return HashEmbedder(), EmbeddingCache(":memory:")
+    return GatewayEmbedder(timeout=GATEWAY_TIMEOUT_S), EmbeddingCache()
+
+
+def main_logs(embedder_kind: str) -> int:
+    cache = None
+    try:
+        embedder, cache = _open_embedder(embedder_kind)
+        result: dict[str, Any] = {
+            "created_utc": datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"),
+            "target": "logs", "embedder": embedder.model, "plain_queries": list(PLAIN_LOG_QUERIES),
+            "rule4_queries": list(sl.RULE4_QUERIES),
+            "logs": evaluate_logs(Semantic(embedder, cache))}
+    except (ConfigError, EmbeddingUnavailable) as exc:
+        print(f"error: {exc} (no result file written)", file=sys.stderr)
+        return 1
+    finally:
+        if cache is not None:
+            cache.close()
+
+    out = RESULTS_DIR / f"retrieval_logs_{embedder_kind}_{result['created_utc']}.json"
+    with out.open("x", encoding="utf-8") as fh:  # never replace an earlier result
+        fh.write(json.dumps(result, indent=1) + "\n")
+    logs = result["logs"]
+    print(f"target=logs embedder={result['embedder']} queries={len(logs['rows'])}")
+    for scope, table in [("overall", logs["overall"]), *logs["per_kind"].items()]:
+        cells = "  ".join(f"{m}: R@10={v['recall_at_10']:.0%} MRR={v['first_key_mrr']:.2f}" for m, v in table.items())
+        print(f"{scope:8s} n={table['hybrid']['n']:2d}  {cells}")
+    print(f"Written: {out.relative_to(REPO_ROOT) if out.is_relative_to(REPO_ROOT) else out}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--method", choices=METHODS, default="lexical", help="ranking to score (default: lexical)")
+    parser.add_argument("--target", choices=["runbooks", "logs"], default="runbooks",
+                        help="runbooks: search_runbooks (default); logs: search_logs, all log methods at once")
+    parser.add_argument("--method", choices=METHODS, default=None,
+                        help="runbook ranking to score (default: lexical); not used with --target logs")
     parser.add_argument("--embedder", choices=["gateway", "hash"], default="gateway",
                         help="vectors for embedding and hybrid (default: gateway)")
     parser.add_argument("--traces", type=Path,
                         help="a live results file, or an earlier retrieval file, whose agent queries to score")
     args = parser.parse_args(argv)
+    if args.target == "logs":
+        if args.method is not None or args.traces is not None:
+            parser.error("--method and --traces apply to --target runbooks only")
+        return main_logs(args.embedder)
+    args.method = args.method or "lexical"
     gold = gold_families()
 
     embedder = cache = None

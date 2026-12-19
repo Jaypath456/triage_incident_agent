@@ -56,6 +56,8 @@ AGENT_VERSION_VAR = "TRIAGE_AGENT_VERSION"
 
 # Graceful degradation (Week 13): a data source can be switched off for a run, by flag or env.
 SOURCES = {"logs": "query_logs", "metrics": "query_metrics", "runbooks": "search_runbooks"}
+# The data source each read tool reads; switching a source off switches all its tools off.
+TOOL_SOURCES = {**{tool: source for source, tool in SOURCES.items()}, "search_logs": "logs"}
 DISABLE_SOURCES_VAR = "TRIAGE_DISABLE_SOURCES"
 
 

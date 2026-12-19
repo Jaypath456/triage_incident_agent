@@ -20,6 +20,7 @@ from triage.errors import ConfigError, SchemaError, TransientLLMError
 from triage.fixtures_store import load_topology
 from triage.schemas import FinalReportAction, ModelAction, ToolCallAction
 from triage.tools import tool_catalog
+from triage.tools.search_logs import CHANGE_QUERY, ERROR_QUERY
 
 _ACTION_ADAPTER: TypeAdapter[ToolCallAction | FinalReportAction] = TypeAdapter(ModelAction)
 
@@ -207,6 +208,19 @@ def _budget_rule(budget: AgentBudget) -> str:
    tool result you will see how much of the budget is used."""
 
 
+def _log_rule(budget: AgentBudget) -> str:
+    """Rule 4. v1 and v2 start with an unfiltered query_logs; v3 starts with search_logs."""
+    if "search_logs" not in budget.tools:
+        return """4. Start with one query_logs call over the full incident window with no level, service, event
+   or contains filter, to get real log IDs. Narrow later only if needed. Zero results means
+   broaden the query, not that there was no incident."""
+    return f"""4. Start with search_logs. If the question names a symptom (an error code, a route, a slow
+   page), search for that symptom. If it does not, first search for recent changes with the
+   query '{CHANGE_QUERY}', then search for '{ERROR_QUERY}'.
+   Then use query_logs around the times you found. Zero results means broaden the query, not
+   that there was no incident."""
+
+
 def build_system_prompt(budget: AgentBudget | None = None) -> str:
     """System prompt: role, topology, families, tools, action format and rules."""
     budget = budget or get_budget()
@@ -214,7 +228,7 @@ def build_system_prompt(budget: AgentBudget | None = None) -> str:
     tools = "\n\n".join(
         f"### {t['name']}\n{t['description']}\nArguments JSON schema:\n"
         f"{json.dumps(t['parameters'], separators=(',', ':'))}"
-        for t in tool_catalog()
+        for t in tool_catalog(budget.tools, hybrid=budget.retrieval == "hybrid")
     )
     return f"""You are an incident triage investigator for the checkout-v1 topology. You investigate one
 registered synthetic incident using read-only tools and draft a cited report. A human reviews every
@@ -246,9 +260,7 @@ or, when done, a final report (placeholders in <> must be replaced):
 2. Cite only evidence_ids returned by tools in this run. Never invent or reformat an ID.
 3. A "diagnosed" report must cite at least one log, one metric and one runbook evidence item,
    and a cited runbook's family must equal the report family.
-4. Start with one query_logs call over the full incident window with no level, service, event
-   or contains filter, to get real log IDs. Narrow later only if needed. Zero results means
-   broaden the query, not that there was no incident.
+{_log_rule(budget)}
 5. Before the final report, call search_runbooks once with your leading hypothesis.
 6. Rule-out evidence. Before diagnosing connection_pool_exhaustion, retrieve and cite
    db_query_latency_p95_ms (it shows the database is healthy). Before diagnosing

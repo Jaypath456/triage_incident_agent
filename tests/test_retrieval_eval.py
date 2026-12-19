@@ -81,3 +81,37 @@ def test_embedding_failure_writes_no_file(results_dir, monkeypatch, capsys):
     assert rv.main(["--method", "hybrid", "--embedder", "hash"]) == 1
     assert not list(results_dir.glob("retrieval_*"))
     assert "timed out" in capsys.readouterr().err
+
+
+# --------------------------------------------------------------------------- #
+# Logs                                                                        #
+# --------------------------------------------------------------------------- #
+def test_log_metrics_arithmetic():
+    assert rv.log_metrics(["L1", "L2", "L3"], ["L2", "L9"]) == {"recall_at_10": 0.5, "first_key_rr": 0.5}
+    assert rv.log_metrics(["L%d" % i for i in range(20)], ["L15"]) == {"recall_at_10": 0.0, "first_key_rr": round(1 / 16, 4)}
+    assert rv.log_metrics([], ["L1"]) == {"recall_at_10": 0.0, "first_key_rr": 0.0}
+
+
+def test_log_queries_per_incident():
+    queries = rv.log_queries(["INC-004"])
+    assert queries == [("INC-004", "generic", "What caused the incident?"),
+                       ("INC-004", "symptom", "Why are POST /checkout requests failing with 500s?"),
+                       ("INC-004", "plain", "recent deploy"), ("INC-004", "plain", "first errors"),
+                       ("INC-004", "rule4", "deploy release config change restart"),
+                       ("INC-004", "rule4", "first errors timeouts failures")]
+
+
+def test_logs_target_scores_every_method_with_the_hash_embedder(results_dir):
+    assert rv.main(["--target", "logs", "--embedder", "hash"]) == 0
+    name, data = written(results_dir)
+    assert name == f"retrieval_logs_hash_{data['created_utc']}.json"
+    logs = data["logs"]
+    assert set(logs["overall"]) == {"first_page", "lexical", "embedding", "hybrid"}
+    assert len(logs["rows"]) == 30 and set(logs["per_kind"]) == {"generic", "symptom", "plain", "rule4"}
+    assert data["rule4_queries"] == ["deploy release config change restart", "first errors timeouts failures"]
+    assert logs["overall"]["first_page"]["recall_at_10"] == 0.0  # every key event is past line 10
+
+
+def test_logs_target_rejects_runbook_flags(results_dir):
+    with pytest.raises(SystemExit):
+        rv.main(["--target", "logs", "--method", "hybrid"])

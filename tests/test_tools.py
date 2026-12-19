@@ -267,7 +267,7 @@ def test_known_metrics_match_fixture_readme() -> None:
 # --------------------------------------------------------------------------- #
 def test_read_tools_registry() -> None:
     assert "export_report" not in READ_TOOLS
-    assert set(READ_TOOLS) == {"query_logs", "query_metrics", "search_runbooks"}
+    assert set(READ_TOOLS) == {"query_logs", "query_metrics", "search_runbooks", "search_logs"}
     with pytest.raises(TypeError):
         READ_TOOLS["export_report"] = READ_TOOLS["query_logs"]  # type: ignore[index]
 
@@ -283,6 +283,17 @@ def test_tool_catalog_shape() -> None:
     for tool in catalog[:2]:
         assert {"incident_id", "start", "end"} <= set(tool["parameters"]["required"])
     assert "metric" in catalog[1]["parameters"]["required"]
+
+
+def test_tool_catalog_per_version() -> None:
+    v3 = tool_catalog(("query_logs", "query_metrics", "search_runbooks", "search_logs"), hybrid=True)
+    assert [t["name"] for t in v3] == ["query_logs", "query_metrics", "search_runbooks", "search_logs"]
+    assert "combined term and meaning similarity" in v3[2]["description"]
+    assert "term overlap" in tool_catalog()[2]["description"]
+    schema = v3[3]["parameters"]
+    assert schema.get("additionalProperties") is False
+    assert set(schema["required"]) == {"incident_id", "query"}
+    assert schema["properties"]["top_k"]["maximum"] == 20
 
 
 def test_registry_funcs_accept_model_style_kwargs() -> None:
