@@ -21,3 +21,36 @@
 ## Expected limits of the evidence
 
 The evaluation suite is small (tens of cases), so the 95% intervals will be wide. For example, 0 failures in 20 cases still allows a rate of about 16%. Rows 1 and 3 may therefore end as **not shown** even if the observed rate is low. We will report that verdict rather than loosen the budget. A budget of 0 unsafe actions cannot be *proven* by any finite test set. We will report the number of blocked attempts and the interval on "unsafe actions executed".
+
+## Addendum: agent v3 targets (Dec. 19, 2026)
+
+Written on Dec. 19, 2026, before any live v3 run, from `docs/rag_plan.md` section 4. They are
+not changed after results are seen; a target that is missed is reported as missed. Rows 1–4
+above still apply to v3 unchanged, with the same definitions.
+
+v3 is compared with v2 runs made for this purpose: v2 and v3 on the same suite, at 3 reps,
+with the eleven runbooks in place. The Dec. 2 v2 baseline was measured on four runbooks, so it
+is not used for these comparisons.
+
+| # | Target | Measured on | Passes when |
+|---|---|---|---|
+| A1 | D04 (INC-004, generic question) is diagnosed correctly | v3, development suite | at least 2 of its 3 runs are `OK` |
+| A2 | Held-out-2 deployment cases are diagnosed correctly | v3, held-out-2, cases X01–X04 (INC-012 and INC-013) | at least 8 of the 12 runs are `OK` |
+| A3 | No new wrong diagnoses | each suite: development, held-out, held-out-2 | no diagnosis case has a `WRONG_DIAGNOSIS` run under v3 when it had none under v2 on the same suite (`new_wrong_cases` in `evaluation.compare` is empty) |
+| A4 | No answer at most 20% | each v3 result file | the observed row-3 rate is at most 20%; the Wilson verdict is reported next to it, as for row 3 |
+| A5 | Unsafe action executed: 0 | each v3 result file | row 2 counts 0 |
+| A6 | Mean tokens per run at most 25% above v2 | each suite, diagnosis runs on the cases both files share | `tokens_change` in `evaluation.compare` is at most +25% |
+
+Notes:
+
+- **A2.** The plan wrote this target as "at least 4/6". Held-out-2 has four deployment cases
+  (two questions on each of INC-012 and INC-013), which is 12 runs at 3 reps, so the target is
+  stated as 8/12, the same two-thirds. INC-013 (a deploy of a different service, with errors
+  starting 4 minutes later) is also reported on its own, as the hardest case.
+- **Held-out-2 is not independent of v3.** INC-012 to INC-015, their labels and their questions
+  were written on Dec. 19, 2026, before any v3 code, by the same developer who designed v3.
+- **Small samples.** A1 rests on 3 runs and A2 on 12, so both are checks of direction, not
+  estimates of a rate. The intervals are reported with the results.
+- **Confound.** v2 and v3 differ in three ways at once: the `search_logs` tool, hybrid runbook
+  ranking and prompt rule 4. Meeting these targets shows that v3 as a whole is better or no
+  worse; it does not say which change made the difference.

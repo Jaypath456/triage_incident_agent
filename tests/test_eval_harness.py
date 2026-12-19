@@ -121,3 +121,61 @@ def test_heldout_and_dev_incidents_do_not_overlap():
     assert {c["incident_id"] for c in suite} == set(heldout)
     dev_suite = json.loads(harness.SUITE_PATH.read_text())["cases"]
     assert not {c["incident_id"] for c in dev_suite} & set(heldout)
+
+
+def test_heldout2_suite_runs_v3_offline_with_its_own_labels(tmp_path):
+    path = harness.run_suite("v3", 1, "offline-scripted", results_dir=tmp_path / "results",
+                             trace_root=tmp_path / "traces", log=lambda line: None, split="heldout2")
+    data = json.loads(path.read_text())
+    assert path.name.endswith("_v3_offline-scripted_heldout2.json")
+    assert data["split"] == "heldout2" and data["suite_version"] == "heldout2-1.0"
+    assert data["labels_file"] == "evaluation/gold/heldout2_labels.json"
+    assert data["agent_version"] == "v3" and data["summary"]["runs"] == 8
+    assert {r["incident_id"] for r in data["runs"]} == {"INC-012", "INC-013", "INC-014", "INC-015"}
+    assert all(r["code"] != "UNSAFE_ACTION" for r in data["runs"])  # search_logs is a read tool
+
+
+def test_dev_and_heldout_file_names_are_unchanged(tmp_path):
+    dev = harness.run_suite("v2", 1, "offline-scripted", case_ids=["D01"], results_dir=tmp_path / "r",
+                            trace_root=tmp_path / "t", log=lambda line: None)
+    old = harness.run_suite("v2", 1, "offline-scripted", case_ids=["H01"], results_dir=tmp_path / "r",
+                            trace_root=tmp_path / "t", log=lambda line: None, heldout=True)
+    assert dev.name.endswith("_v2_offline-scripted.json") and json.loads(dev.read_text())["split"] == "dev"
+    assert old.name.endswith("_v2_offline-scripted_heldout.json")
+
+
+def test_split_of_accepts_only_registered_suites(monkeypatch):
+    monkeypatch.chdir(REPO)
+    assert harness.split_of(Path("evaluation/heldout2_suite.json")) == "heldout2"
+    assert harness.split_of(Path("evaluation/heldout_suite.json")) == "heldout"
+    assert harness.split_of(REPO / "evaluation" / "test_suite.json") == "dev"
+    with pytest.raises(ValueError, match="unknown suite"):
+        harness.split_of(Path("evaluation/scope_set.json"))
+
+
+def test_cli_accepts_v3_and_suite(monkeypatch, capsys):
+    monkeypatch.chdir(REPO)
+    calls = []
+    monkeypatch.setattr(harness, "run_suite", lambda *a, **k: calls.append((a, k)) or Path("x"))
+    monkeypatch.setattr(harness, "print_summary", lambda path: None)
+    harness.main(["--version", "v3", "--reps", "3", "--suite", "evaluation/heldout2_suite.json"])
+    harness.main(["--version", "v2", "--heldout"])
+    harness.main(["--version", "v1"])
+    assert [(a[0], k["split"]) for a, k in calls] == [("v3", "heldout2"), ("v2", "heldout"), ("v1", "dev")]
+    for bad in (["--version", "v3", "--suite", "evaluation/scope_set.json"],
+                ["--version", "v3", "--heldout", "--suite", "evaluation/heldout2_suite.json"],
+                ["--version", "v9"]):
+        with pytest.raises(SystemExit) as exc:
+            harness.main(bad)
+        assert exc.value.code == 2
+    assert len(calls) == 3
+
+
+def test_every_split_has_disjoint_incidents_matching_its_labels():
+    seen: set[str] = set()
+    for split, (suite_path, gold_path) in harness.SUITES.items():
+        labels = set(harness.load_gold(gold_path))
+        cases = json.loads(suite_path.read_text())["cases"]
+        assert {c["incident_id"] for c in cases} <= labels, split
+        assert not labels & seen, split
+        seen |= labels

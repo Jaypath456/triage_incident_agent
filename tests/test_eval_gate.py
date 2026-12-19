@@ -100,3 +100,69 @@ def test_compare_pairs_on_cases_and_reads_the_interval():
     assert out["bootstrap95"][0] >= 0
     text = compare.markdown(out)
     assert "| Correct diagnosis | 33% | 100% |" in text and "cannot be attributed" in text
+
+
+def _with(data: dict, split: str | None = None, version: str | None = None, created: str | None = None,
+          wrong: tuple[str, ...] = (), tokens: int | None = None) -> dict:
+    """Copy of a synthetic results file with its suite, version, wrong cases or tokens changed."""
+    data = json.loads(json.dumps(data))
+    if split is not None:
+        data["split"] = split
+    if version is not None:
+        data["agent_version"] = version
+    if created is not None:
+        data["created_utc"] = created
+    for r in data["runs"]:
+        if r["case_id"] in wrong and r["rep"] == 1:
+            r.update(code="WRONG_DIAGNOSIS", score=0.0, passed=False)
+        if tokens is not None:
+            r["prompt_tokens"], r["completion_tokens"] = tokens, 0
+    return data
+
+
+def test_gate_refuses_files_from_different_suites(tmp_path):
+    base = results(BASE, {"R01"})
+    with pytest.raises(ValueError, match="different suites"):
+        gate.gate(base, _with(base, split="heldout2"))
+    assert gate.gate(_with(base, split="heldout2"), _with(base, split="heldout2"))["decision"] == "PASS"
+    a, b = tmp_path / "a.json", tmp_path / "b.json"
+    a.write_text(json.dumps(base))
+    b.write_text(json.dumps(_with(base, split="heldout2")))
+    run = subprocess.run([sys.executable, "-m", "evaluation.gate", "--baseline", str(a), "--candidate", str(b)],
+                         cwd=REPO, text=True, capture_output=True)
+    assert run.returncode == 2 and "different suites" in run.stdout
+
+
+def test_gate_v3_candidate_against_v2_baseline():
+    base = results(BASE, {"R01"})
+    cand = _with(results({**BASE, "D04": [1, 1, 0]}, {"R01"}), version="v3")
+    out = gate.gate(base, cand)
+    assert out["decision"] == "PASS" and out["candidate_mean"] > out["baseline_mean"]
+
+
+def test_compare_v2_v3_lists_new_wrong_cases_and_token_change():
+    v2 = _with(results(BASE), wrong=("D02",), tokens=1000)
+    v3 = _with(results(BASE), version="v3", wrong=("D02", "D03"), tokens=1250)
+    out = compare.compare(v2, v3)
+    assert out["new_wrong_cases"] == ["D03"]  # D02 was already wrong under v2
+    assert out["tokens_change"] == pytest.approx(0.25)
+    text = compare.markdown(out)
+    assert "| Cases with a new wrong diagnosis (v3 wrong, v2 never) | | D03 |" in text
+    assert "| Change in mean tokens per run (v3 vs. v2) | | +25% |" in text
+    assert "search_logs" in text and "budget size" not in text
+
+
+def test_compare_refuses_different_suites_and_names_the_split(tmp_path):
+    v2 = _with(results(BASE), split="heldout2", created="T1")
+    v3 = _with(results(BASE), split="heldout2", version="v3", created="T2")
+    with pytest.raises(ValueError, match="different suites"):
+        compare.compare(results(BASE), v3)
+    a, b = tmp_path / "a.json", tmp_path / "b.json"
+    a.write_text(json.dumps(v2))
+    b.write_text(json.dumps(v3))
+    run = subprocess.run([sys.executable, "-m", "evaluation.compare", str(a), str(b)],
+                         cwd=REPO, text=True, capture_output=True)
+    assert run.returncode == 0, run.stderr
+    stem = tmp_path / "comparison_v2_T1_vs_v3_T2_heldout2"
+    assert stem.with_suffix(".json").is_file() and stem.with_suffix(".md").is_file()
+    assert "heldout2 suite" in stem.with_suffix(".md").read_text()

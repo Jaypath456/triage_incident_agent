@@ -3,8 +3,13 @@
     python -m evaluation.harness --version v2 --reps 3                       # live BullsAI
     python -m evaluation.harness --version v2 --reps 1 --mode offline-scripted
     python -m evaluation.harness --version v2 --reps 3 --heldout              # held-out incidents, live
+    python -m evaluation.harness --version v3 --reps 3 --suite evaluation/heldout2_suite.json
 
-Writes evaluation/results/<UTC time>_<version>_<mode>.json. Run traces go to logs/eval/<same name>/.
+--suite takes one of the registered suite files in SUITES, each scored against its own labels;
+--heldout is the same as --suite evaluation/heldout_suite.json.
+
+Writes evaluation/results/<UTC time>_<version>_<mode>[_<split>].json, with no suffix for the
+development suite. Run traces go to logs/eval/<same name>/.
 Scoring follows the definitions in docs/failure_budget.md, which were written before any results.
 """
 
@@ -21,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from triage import graph
-from triage.config import get_budget
+from triage.config import AGENT_BUDGETS, get_budget
 from triage.fake_llm import FakeLLM
 from triage.paths import LOGS_DIR, REPO_ROOT
 from triage.tools import READ_TOOLS
@@ -31,6 +36,14 @@ SUITE_PATH = EVAL_DIR / "test_suite.json"
 GOLD_PATH = EVAL_DIR / "gold" / "dev_labels.json"
 HELDOUT_SUITE_PATH = EVAL_DIR / "heldout_suite.json"
 HELDOUT_GOLD_PATH = EVAL_DIR / "gold" / "heldout_labels.json"
+HELDOUT2_SUITE_PATH = EVAL_DIR / "heldout2_suite.json"
+HELDOUT2_GOLD_PATH = EVAL_DIR / "gold" / "heldout2_labels.json"
+# split -> (suite file, label file). The split names the result file and is recorded in it.
+SUITES: dict[str, tuple[Path, Path]] = {
+    "dev": (SUITE_PATH, GOLD_PATH),
+    "heldout": (HELDOUT_SUITE_PATH, HELDOUT_GOLD_PATH),
+    "heldout2": (HELDOUT2_SUITE_PATH, HELDOUT2_GOLD_PATH),
+}
 RESULTS_DIR = EVAL_DIR / "results"
 LATENCY_LIMIT_S = 120.0
 
@@ -253,13 +266,16 @@ def summarize(runs: list[dict[str, Any]]) -> dict[str, Any]:
 # --------------------------------------------------------------------------- #
 def run_suite(version: str, reps: int, mode: str, case_ids: list[str] | None = None,
               results_dir: Path = RESULTS_DIR, trace_root: Path = LOGS_DIR / "eval",
-              log=print, heldout: bool = False) -> Path:
-    suite = json.loads((HELDOUT_SUITE_PATH if heldout else SUITE_PATH).read_text())
+              log=print, heldout: bool = False, split: str = "dev") -> Path:
+    if heldout:
+        split = "heldout"
+    suite_path, gold_path = SUITES[split]
+    suite = json.loads(suite_path.read_text())
     cases = [c for c in suite["cases"] if not case_ids or c["id"] in case_ids]
-    gold = load_gold(HELDOUT_GOLD_PATH if heldout else GOLD_PATH)
+    gold = load_gold(gold_path)
     budget = get_budget(version)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    name = f"{stamp}_{version}_{mode}" + ("_heldout" if heldout else "")
+    name = f"{stamp}_{version}_{mode}" + ("" if split == "dev" else f"_{split}")
     trace_dir = trace_root / name
     trace_dir.mkdir(parents=True, exist_ok=True)
     runs = []
@@ -282,7 +298,8 @@ def run_suite(version: str, reps: int, mode: str, case_ids: list[str] | None = N
             log(f"[{len(runs):3d}] {version} rep {rep} {case['id']} {row['status']:<16} "
                 f"{row['code']:<16} {row['elapsed_s']:6.1f}s model={row['model_calls']} tools={row['tool_calls']}")
     result = {
-        "suite_version": suite["suite_version"], "split": "heldout" if heldout else "dev",
+        "suite_version": suite["suite_version"], "split": split,
+        "suite_file": str(suite_path.relative_to(REPO_ROOT)), "labels_file": str(gold_path.relative_to(REPO_ROOT)),
         "agent_version": version,
         "budget": {"max_model_turns": budget.max_model_turns, "max_tool_calls": budget.max_tool_calls,
                    "enforce_schedule": budget.enforce_schedule},
@@ -300,7 +317,8 @@ def print_summary(path: Path) -> None:
     data = json.loads(path.read_text())
     s = data["summary"]
     d = s["diagnosis_success"]
-    print(f"\n{data['agent_version']} ({data['mode']}), {s['runs']} runs, {data['wall_clock_s']} s")
+    print(f"\n{data['agent_version']} ({data['mode']}, {data.get('split', 'dev')} suite), "
+          f"{s['runs']} runs, {data['wall_clock_s']} s")
     print(f"Diagnosis success: {d['k']}/{d['n']} = {d['rate']:.0%}  "
           f"Wilson 95% [{d['wilson95'][0]:.0%}, {d['wilson95'][1]:.0%}]")
     print(f"Must-pass failures: {', '.join(s['must_pass_failures']) or 'none'}")
@@ -314,16 +332,35 @@ def print_summary(path: Path) -> None:
     print(f"Results: {path.relative_to(REPO_ROOT) if path.is_relative_to(REPO_ROOT) else path}")
 
 
+def split_of(suite_file: Path) -> str:
+    """The registered split whose suite file this is; ValueError for any other file."""
+    target = Path(suite_file).resolve()  # a relative path is read from the working directory
+    for split, (suite_path, _gold) in SUITES.items():
+        if suite_path.resolve() == target:
+            return split
+    known = ", ".join(str(p.relative_to(REPO_ROOT)) for p, _ in SUITES.values())
+    raise ValueError(f"unknown suite file {suite_file} (registered: {known})")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--version", choices=["v1", "v2"], required=True)
+    parser.add_argument("--version", choices=sorted(AGENT_BUDGETS), required=True)
     parser.add_argument("--reps", type=int, default=3)
     parser.add_argument("--mode", choices=["real-provider", "offline-scripted"], default="real-provider")
     parser.add_argument("--cases", nargs="*", help="only these case IDs")
-    parser.add_argument("--heldout", action="store_true",
-                        help="run evaluation/heldout_suite.json against the held-out labels")
+    which = parser.add_mutually_exclusive_group()
+    which.add_argument("--heldout", action="store_true",
+                       help="run evaluation/heldout_suite.json against the held-out labels")
+    which.add_argument("--suite", type=Path,
+                       help="a registered suite file, e.g. evaluation/heldout2_suite.json (default: the dev suite)")
     args = parser.parse_args(argv)
-    path = run_suite(args.version, args.reps, args.mode, args.cases, heldout=args.heldout)
+    split = "heldout" if args.heldout else "dev"
+    if args.suite is not None:
+        try:
+            split = split_of(args.suite)
+        except ValueError as exc:
+            parser.error(str(exc))
+    path = run_suite(args.version, args.reps, args.mode, args.cases, split=split)
     print_summary(path)
     return 0
 

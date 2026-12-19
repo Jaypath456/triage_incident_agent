@@ -9,8 +9,9 @@ Rules (Week 12):
   PASS   otherwise
 
 The mean is over cases (each case's mean over its repetitions), on the cases both files share.
-Exit code: 1 for BLOCK, 0 for WARN and PASS. The baseline path is read from
-evaluation/baseline.json unless --baseline is given.
+Both files must come from the same suite (their "split"; files from before the field existed are
+the development suite). Exit code: 1 for BLOCK, 0 for WARN and PASS, 2 if the files cannot be
+compared. The baseline path is read from evaluation/baseline.json unless --baseline is given.
 """
 
 from __future__ import annotations
@@ -42,6 +43,9 @@ def must_pass_failures(data: dict[str, Any]) -> list[str]:
 
 
 def gate(baseline: dict[str, Any], candidate: dict[str, Any]) -> dict[str, Any]:
+    splits = baseline.get("split", "dev"), candidate.get("split", "dev")
+    if splits[0] != splits[1]:
+        raise ValueError(f"baseline and candidate come from different suites ({splits[0]} and {splits[1]})")
     base, cand = case_scores(baseline), case_scores(candidate)
     shared = sorted(set(base) & set(cand))
     missing_must_pass = sorted({r["case_id"] for r in baseline["runs"] if r["must_pass"]} - set(cand))
@@ -78,7 +82,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--candidate", type=Path, required=True)
     args = parser.parse_args(argv)
     baseline_path = args.baseline or REPO_ROOT / json.loads(BASELINE_POINTER.read_text())["path"]
-    result = gate(json.loads(baseline_path.read_text()), json.loads(args.candidate.read_text()))
+    try:
+        result = gate(json.loads(baseline_path.read_text()), json.loads(args.candidate.read_text()))
+    except ValueError as exc:
+        print(f"error: {exc}")
+        return 2
     print(f"{result['decision']}: baseline mean {result['baseline_mean']:.3f}, candidate mean "
           f"{result['candidate_mean']:.3f} over {result['cases_compared']} cases")
     for reason in result["reasons"]:
