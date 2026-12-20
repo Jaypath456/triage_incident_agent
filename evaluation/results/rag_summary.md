@@ -10,6 +10,8 @@ Design: `docs/rag_plan.md`. Targets, fixed before any live v3 run:
 `docs/failure_budget.md`, "Addendum: agent v3 targets". Causes of the regressions:
 `evaluation/results/v3_failure_analysis.md`.
 
+**The default is now v32.** Its results are in section 8; sections 1 to 7 are about v3.
+
 Read every comparison below with two caveats:
 - **Three changes at once.** v2 and v3 differ in the tool, the runbook ranking and the prompt
   together. No difference here can be pinned on one of them. The ablation in `rag_plan.md`
@@ -283,3 +285,45 @@ Misses:
 - **Regression gate baseline.** `evaluation/baseline.json` now points at the Dec. 19 v2 dev
   run, not at the Dec. 2 run measured on four runbooks. The gate on the held-out suites still
   needs an explicit `--baseline`.
+
+## 8. v32 (the default)
+
+v32 is v3 plus: argument refusals that name the field and the accepted arguments, a prompt line
+asking for a runbook search before a diagnosis (both from v31), a `service` filter on
+`search_logs`, and one rule, in the prompt and the repair message, for runbooks outside the report
+families.
+
+**All three suites were seen before v32.** Its changes were chosen after reading results on them,
+so these rates are not evidence about new incidents. v31 (development only, 22/30, two checks
+failed) is in `docs/failure_budget.md`.
+
+| Short name | File |
+|---|---|
+| dev v32 | `20261220T031933Z_v32_real-provider.json` |
+| held-out v32 | `20261220T033614Z_v32_real-provider_heldout.json` |
+| held-out-2 v32 | `20261220T034238Z_v32_real-provider_heldout2.json` |
+
+| Suite | v2 correct | v32 correct, Wilson 95% | Gate, v32 against v2 | Mean score v2 → v32 (gate) |
+|---|---|---|---|---|
+| Development (D01–D10) | 23/30 = 77% | 26/30 = 87% [70%, 95%] | **WARN**: D03 dropped by 1.00 | 0.870 → 0.926, 18 cases |
+| Held-out (H01–H12) | 32/36 = 89% | 28/36 = 78% [62%, 88%] | **WARN**: mean dropped by 0.111; H05 by 1.00 | 0.889 → 0.778, 12 cases |
+| Held-out-2 (X01–X08) | 7/24 = 29% | 15/24 = 62% [43%, 79%] | PASS | 0.292 → 0.625, 8 cases |
+
+- The v2 files are those of section 2. They were not made side by side with the v32 runs.
+- The gate is `evaluation/gate.py`: development against `evaluation/baseline.json` (dev v2), the
+  held-out suites with the matching v2 file as `--baseline`. No paired comparison files were made
+  for v32, so there is no interval on the differences.
+- **Held-out is below v2** (28/36 against 32/36). The gate is WARN, not BLOCK (the drop is under
+  0.15), so v32 is the default.
+- **Development checks** (`python -m evaluation.v32_check`, dev v32): a **PASS** (0 refused
+  `search_logs` calls), b **PASS** (0 of 3 runs with a family schema error ended
+  `validation_failed`), c **PASS** (26/30), d **PASS** (0 new wrong diagnoses).
+- **Failure budget** (dev, held-out, held-out-2): wrong diagnosis 0/36, 0/36, 5/24 (21%, above the
+  10% budget, verdict not shown); no answer 0/36, 2/36, 0/24; unsafe action 0 in every file.
+
+Known limitations:
+
+- **H05 still fails on the rule-out check** (0/3). The model reaches `dependency_failure` without
+  querying `db_pool_active`, the validator rejects it, and the repair turn cannot call tools. Two
+  runs then abstained and one ended `validation_failed`.
+- **The cache stampede (X07, X08) is still diagnosed as `dependency_failure`,** in 5 of 6 runs.
