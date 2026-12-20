@@ -412,6 +412,7 @@ Agent version v31 (`--agent-version v31`) is v3 with two differences: a refused 
 the offending argument and lists the accepted ones, and the prompt asks for a runbook search before
 a diagnosis. Its checks are in `docs/failure_budget.md`; after a live development run (3 reps),
 `python -m evaluation.v31_check <result file>` reports them.
+Result: a FAIL (6 events in 4 runs), b PASS 23/23, c FAIL 22/30, d PASS 0; v31 stays experimental, v2 remains the default, and the changes were not tuned after seeing the results.
 
 v1 and v2 are unchanged. Full results, each number with its source file:
 `evaluation/results/rag_summary.md`.

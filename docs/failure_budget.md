@@ -75,3 +75,8 @@ All four are measured on one v31 development run (suite 1.1.0, live model, 3 rep
 `python -m evaluation.v31_check <v31 result file>` reports PASS or FAIL for each, with the counts.
 
 **Held-out sets are not used to claim accuracy for v31,** because both held-out sets have been seen.
+
+**v31 result.** Run `evaluation/results/20261220T025442Z_v31_real-provider.json`: a **FAIL** (6
+`invalid_arguments` events in 4 runs), b **PASS** (23/23), c **FAIL** (22/30), d **PASS** (0). v31
+stays experimental and v2 remains the default. The two changes were not tuned after seeing these
+results.
