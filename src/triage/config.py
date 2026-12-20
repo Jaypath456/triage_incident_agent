@@ -27,6 +27,8 @@ class AgentBudget(BaseModel):
     v2: code enforces it. Tools are allowed through turn `tool_turns`, the report is due on the
     next turn, and the last turn is reserved for one repair.
     v3: the v2 limits, with runbooks ranked by fused lexical and embedding ranks.
+    v31: v3 with argument refusals that name the field and the tool's arguments, and one more
+    prompt line asking for a runbook search before a diagnosis.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -37,6 +39,8 @@ class AgentBudget(BaseModel):
     enforce_schedule: bool
     retrieval: Literal["lexical", "hybrid"] = "lexical"
     tools: tuple[str, ...] = READ_TOOL_NAMES
+    detailed_argument_errors: bool = False
+    runbook_before_diagnosis: bool = False
 
     @property
     def tool_turns(self) -> int:
@@ -50,6 +54,8 @@ AGENT_BUDGETS = {
     "v3": AgentBudget(version="v3", max_model_turns=10, max_tool_calls=8, enforce_schedule=True,
                       retrieval="hybrid", tools=(*READ_TOOL_NAMES, "search_logs")),
 }
+AGENT_BUDGETS["v31"] = AGENT_BUDGETS["v3"].model_copy(
+    update={"version": "v31", "detailed_argument_errors": True, "runbook_before_diagnosis": True})
 DEFAULT_AGENT_VERSION = "v2"
 AGENT_VERSION_VAR = "TRIAGE_AGENT_VERSION"
 

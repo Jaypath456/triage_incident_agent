@@ -535,7 +535,7 @@ def investigate(incident_id: str, question: str, *, llm: LLM | None = None,
     In real-provider mode the scope check has a second, semantic step (triage.scope_semantic)
     that uses the gateway's embedding model; `scope_embedder` replaces that client in tests.
     `progress`, if given, receives one short status line per step (see triage.progress).
-    `agent_version` picks v1, v2 or v3 (default: TRIAGE_AGENT_VERSION, else v2; see
+    `agent_version` picks v1, v2, v3 or v31 (default: TRIAGE_AGENT_VERSION, else v2; see
     triage.config). v3 ranks runbooks with embeddings as well; `retrieval_embedder` replaces
     that client in tests.
     """
@@ -572,7 +572,7 @@ def investigate(incident_id: str, question: str, *, llm: LLM | None = None,
                     trace_limits={"string_chars": 2000, "list_items": 10, "object_keys": 60})
         if budget is None or disabled is None:
             state.update(status="config_error", halt_reason="Unknown agent version or data source; "
-                         "use v1, v2 or v3, and sources from logs, metrics, runbooks.")
+                         "use v1, v2, v3 or v31, and sources from logs, metrics, runbooks.")
             trace.note(start_line(incident_id, mode, None))
             trace.event("terminal", "config_error", state, reason=state["halt_reason"],
                         service_level="MINIMUM", report=None)

@@ -408,6 +408,11 @@ schedule and changes three things:
 Embeddings come from the same gateway as the model (`TRIAGE_SCOPE_EMBED_MODEL`, default
 `BAAI/bge-m3`). If the embedding call fails,
 `search_logs` falls back to term ranking and marks the result `"semantic": "unavailable"`.
+Agent version v31 (`--agent-version v31`) is v3 with two differences: a refused tool call names
+the offending argument and lists the accepted ones, and the prompt asks for a runbook search before
+a diagnosis. Its checks are in `docs/failure_budget.md`; after a live development run (3 reps),
+`python -m evaluation.v31_check <result file>` reports them.
+
 v1 and v2 are unchanged. Full results, each number with its source file:
 `evaluation/results/rag_summary.md`.
 

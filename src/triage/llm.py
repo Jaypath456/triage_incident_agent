@@ -221,6 +221,9 @@ def _log_rule(budget: AgentBudget) -> str:
    that there was no incident."""
 
 
+RUNBOOK_BEFORE_DIAGNOSIS_LINE = "Search the runbooks (search_runbooks) before you report a diagnosis."
+
+
 def build_system_prompt(budget: AgentBudget | None = None) -> str:
     """System prompt: role, topology, families, tools, action format and rules."""
     budget = budget or get_budget()
@@ -230,6 +233,7 @@ def build_system_prompt(budget: AgentBudget | None = None) -> str:
         f"{json.dumps(t['parameters'], separators=(',', ':'))}"
         for t in tool_catalog(budget.tools, hybrid=budget.retrieval == "hybrid")
     )
+    last_line = f"{RUNBOOK_BEFORE_DIAGNOSIS_LINE}\n" if budget.runbook_before_diagnosis else ""
     return f"""You are an incident triage investigator for the checkout-v1 topology. You investigate one
 registered synthetic incident using read-only tools and draft a cited report. A human reviews every
 report; you cannot export, write files, run commands, fetch URLs or change any system.
@@ -273,7 +277,7 @@ or, when done, a final report (placeholders in <> must be replaced):
    family "none" and confidence <= 0.5, and say what evidence is missing or conflicting.
    You may only submit status "diagnosed" or "inconclusive".
 {_budget_rule(budget)}
-"""
+{last_line}"""
 
 
 def build_user_message(incident_id: str, question: str, window_start: str | datetime,

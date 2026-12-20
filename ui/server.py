@@ -55,7 +55,7 @@ MAX_QUESTION_CHARS = 1000
 SOURCES = ("logs", "metrics", "runbooks")
 MODES = {"live": "real-provider", "offline": "offline-scripted"}
 # Agent versions a Live or Offline run may use (same names as `triage investigate --agent-version`).
-AGENT_VERSIONS = ("v1", "v2", "v3")
+AGENT_VERSIONS = ("v1", "v2", "v3", "v31")
 DEFAULT_AGENT_VERSION = "v2"
 PRESETS = [
     {"id": "D06", "label": "D06 full", "incident": "INC-001", "question": "What caused the 503 errors?",
@@ -223,7 +223,7 @@ def validate_run(params: dict[str, list[str]]) -> tuple[dict[str, Any] | None, s
         return None, f"question must be 1-{MAX_QUESTION_CHARS} characters on one line"
     version = (params.get("version") or [DEFAULT_AGENT_VERSION])[0]
     if version not in AGENT_VERSIONS:
-        return None, "version must be v1, v2 or v3"
+        return None, "version must be v1, v2, v3 or v31"
     disable = []
     for source in params.get("disable", []):
         if source not in SOURCES:

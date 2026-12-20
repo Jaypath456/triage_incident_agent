@@ -54,3 +54,24 @@ Notes:
 - **Confound.** v2 and v3 differ in three ways at once: the `search_logs` tool, hybrid runbook
   ranking and prompt rule 4. Meeting these targets shows that v3 as a whole is better or no
   worse; it does not say which change made the difference.
+
+## Addendum: agent v31 checks (Dec. 19, 2026)
+
+Written on Dec. 19, 2026, before any v31 run. v31 is v3 with two differences: a refused tool call
+names the offending argument and lists the accepted ones, and the prompt asks for a runbook search
+before a diagnosis. Both were chosen after seeing v3 results. The checks are not changed after
+results are seen; a check that fails is reported as failed. Rows 1–4 above apply to v31 unchanged.
+
+All four are measured on one v31 development run (suite 1.1.0, live model, 3 reps). The v2 run is
+`evaluation/results/20261219T235739Z_v2_real-provider.json`.
+
+| # | Passes when, in the v31 run |
+|---|---|
+| a | no `search_logs` guard event has the outcome `invalid_arguments` |
+| b | every run with a diagnosed report has an allowed `search_runbooks` call |
+| c | at least 23 of the 30 diagnosis runs succeed (the count of the v2 run) |
+| d | no case has a `WRONG_DIAGNOSIS` run if it had none in the v2 run |
+
+`python -m evaluation.v31_check <v31 result file>` reports PASS or FAIL for each, with the counts.
+
+**Held-out sets are not used to claim accuracy for v31,** because both held-out sets have been seen.

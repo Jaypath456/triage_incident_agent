@@ -16,7 +16,8 @@ from triage.fixtures_store import get_incident
 from triage.schemas import (DegradedToolResult, Evidence, RunState, StrictModel, ToolCallAction,
                             ToolResult)
 from triage.tools import READ_TOOLS
-from triage.tools.common import format_validation_error
+from triage.tools.common import (accepted_arguments, describe_argument_errors,
+                                 format_validation_error, name_arguments, outside_window)
 
 # Instruction-like phrases (name -> phrase). Matching is case-insensitive and
 # whitespace-normalised. Detection only flags evidence; it never blocks a run.
@@ -71,6 +72,8 @@ def check_tool_call(action: ToolCallAction, state: RunState) -> GuardDecision:
     Order: allowlist (halt), incident scope (halt), budget, argument schema, allow.
     The allowlist is the run's agent version's `tools`; a state without a version gets the
     v1/v2 tools. Reasons never contain raw argument values or tool names chosen by the model.
+    Under v31 an argument refusal also names the offending argument (the model's own name for
+    an unexpected one, only if it is a short identifier) and lists the tool's arguments.
     """
     spec = READ_TOOLS.get(action.tool)
     if spec is None or action.tool not in allowed_tools(state.get("agent_version")):
@@ -84,17 +87,26 @@ def check_tool_call(action: ToolCallAction, state: RunState) -> GuardDecision:
     if state["tool_calls"] >= state.get("max_tool_calls", MAX_TOOL_CALLS):
         return _refuse("tool budget exhausted")
 
+    version = state.get("agent_version")
+    detailed = version in AGENT_BUDGETS and AGENT_BUDGETS[version].detailed_argument_errors
+    entry = get_incident(state["incident_id"])
     try:
-        args = spec.args_model.model_validate(
-            action.args, context={"entry": get_incident(state["incident_id"])}
-        )
+        args = spec.args_model.model_validate(action.args, context={"entry": entry})
     except ValidationError as exc:
+        if detailed:
+            return _refuse(describe_argument_errors(exc, action.tool, spec.args_model, action.args, entry))
         return _refuse(format_validation_error(exc))
     start, end = getattr(args, "start", None), getattr(args, "end", None)  # optional in search_logs
     if (start is not None and start < datetime.fromisoformat(state["window_start"])) or (
         end is not None and end > datetime.fromisoformat(state["window_end"])
     ):
-        return _refuse("tool window must lie inside the requested investigation window")
+        reason = "tool window must lie inside the requested investigation window"
+        if detailed:
+            names = outside_window({"start": start, "end": end},
+                                   datetime.fromisoformat(state["window_start"]),
+                                   datetime.fromisoformat(state["window_end"]))
+            reason = accepted_arguments([f"{name_arguments(names)}: {reason}"], action.tool, spec.args_model)
+        return _refuse(reason)
     return _allow()
 
 
