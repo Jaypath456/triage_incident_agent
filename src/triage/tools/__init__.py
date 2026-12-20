@@ -39,15 +39,27 @@ READ_TOOLS: Mapping[str, ToolSpec] = MappingProxyType({
 })
 
 
-def tool_catalog(tools: Sequence[str] = READ_TOOL_NAMES, hybrid: bool = False) -> list[dict[str, Any]]:
+_SEARCH_LOGS_WITH_SERVICE = ToolSpec(
+    partial(search_logs.search_logs_with_service, Semantic()), search_logs.SearchLogsServiceArgs,
+    search_logs.SERVICE_DESCRIPTION, hybrid=search_logs.search_logs_with_service)
+
+
+def versioned_spec(name: str, spec: ToolSpec, search_logs_service: bool) -> ToolSpec:
+    """The spec an agent version uses for tool `name`: v32 has its own search_logs."""
+    return _SEARCH_LOGS_WITH_SERVICE if search_logs_service and name == search_logs.TOOL_NAME else spec
+
+
+def tool_catalog(tools: Sequence[str] = READ_TOOL_NAMES, hybrid: bool = False,
+                 search_logs_service: bool = False) -> list[dict[str, Any]]:
     """Name, description and JSON schema of each named read tool, for the system prompt.
     The defaults give the v1 and v2 catalog."""
     return [
         {"name": name, "description": (spec.hybrid_description if hybrid and spec.hybrid_description
                                        else spec.description),
          "parameters": spec.args_model.model_json_schema()}
-        for name, spec in READ_TOOLS.items() if name in tools
+        for name, spec in ((n, versioned_spec(n, s, search_logs_service)) for n, s in READ_TOOLS.items())
+        if name in tools
     ]
 
 
-__all__ = ["READ_TOOLS", "ToolSpec", "tool_catalog"]
+__all__ = ["READ_TOOLS", "ToolSpec", "tool_catalog", "versioned_spec"]

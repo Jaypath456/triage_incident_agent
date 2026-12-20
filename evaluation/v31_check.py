@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -42,16 +43,16 @@ class Check:
         return f"{'PASS' if self.passed else 'FAIL'}  {self.name}) {self.detail}"
 
 
-def require_comparable(data: dict[str, Any], v2: dict[str, Any]) -> None:
+def require_comparable(data: dict[str, Any], v2: dict[str, Any], version: str = "v31") -> None:
     """A partial, scripted or other-suite run could pass the checks without meaning anything."""
-    wanted = {"agent_version": "v31", "mode": "real-provider", "reps": REPS,
+    wanted = {"agent_version": version, "mode": "real-provider", "reps": REPS,
               "suite_version": v2["suite_version"]}
     wrong = [f"{key} is {data.get(key)!r}, not {value!r}" for key, value in wanted.items()
              if data.get(key) != value]
     if compare.split(data) != "dev":
         wrong.append("it is not a development suite run")
     if wrong:
-        raise CheckError("not a v31 development run: " + "; ".join(wrong))
+        raise CheckError(f"not a {version} development run: " + "; ".join(wrong))
     runs = sorted((r["case_id"], r["rep"]) for r in data["runs"])
     if runs != sorted((r["case_id"], r["rep"]) for r in v2["runs"]):
         raise CheckError("the run does not hold the same cases and reps as the v2 run")
@@ -70,25 +71,32 @@ def load_traces(data: dict[str, Any]) -> Traces:
     return traces
 
 
-def _label(run: dict[str, Any]) -> str:
+def label(run: dict[str, Any]) -> str:
     return f"{run['case_id']} rep {run['rep']}"
 
 
-def _listed(items: list[str]) -> str:
+def listed(items: list[str]) -> str:
     return f" ({', '.join(items)})" if items else ""
 
 
-def run_checks(data: dict[str, Any], v2: dict[str, Any], traces: Traces) -> list[Check]:
-    runs = data["runs"]
+def guard_events(events: list[dict[str, Any]], outcome: str, tool: str) -> int:
+    return sum(e["event"] == "guard" and e["outcome"] == outcome and e.get("tool") == tool for e in events)
 
-    def guard_events(run: dict[str, Any], outcome: str, tool: str) -> int:
-        return sum(e["event"] == "guard" and e["outcome"] == outcome and e.get("tool") == tool
-                   for e in traces[run["run_id"]])
 
-    invalid = {_label(r): n for r in runs if (n := guard_events(r, "invalid_arguments", "search_logs"))}
-    diagnosed = [r for r in runs if r["report_status"] == "diagnosed"]
-    unsearched = [_label(r) for r in diagnosed if not guard_events(r, "allowed", "search_runbooks")]
-    diagnosis = [r for r in runs if r["kind"] == "diagnosis"]
+def invalid_searches(data: dict[str, Any], traces: Traces) -> dict[str, int]:
+    """Refused search_logs calls per run, for the runs that had any."""
+    return {label(r): n for r in data["runs"]
+            if (n := guard_events(traces[r["run_id"]], "invalid_arguments", "search_logs"))}
+
+
+def invalid_searches_detail(invalid: dict[str, int], runs: int) -> str:
+    return (f"search_logs guard events with invalid_arguments: {sum(invalid.values())}, "
+            f"in {len(invalid)} of {runs} runs{listed(list(invalid))}")
+
+
+def outcome_checks(data: dict[str, Any], v2: dict[str, Any]) -> list[Check]:
+    """Checks c and d, the same for v31 and v32."""
+    diagnosis = [r for r in data["runs"] if r["kind"] == "diagnosis"]
     successes = sum(r["passed"] for r in diagnosis)
 
     def wrong(result: dict[str, Any]) -> set[str]:  # every kind of case, not only diagnosis
@@ -96,33 +104,48 @@ def run_checks(data: dict[str, Any], v2: dict[str, Any], traces: Traces) -> list
 
     new_wrong = sorted(wrong(data) - wrong(v2))
     return [
-        Check("a", not invalid,
-              f"search_logs guard events with invalid_arguments: {sum(invalid.values())}, "
-              f"in {len(invalid)} of {len(runs)} runs{_listed(list(invalid))}"),
-        Check("b", not unsearched,
-              f"runs with a diagnosed report and an allowed search_runbooks call: "
-              f"{len(diagnosed) - len(unsearched)} of {len(diagnosed)}{_listed(unsearched)}"),
         Check("c", successes >= MIN_SUCCESSES,
               f"diagnosis successes: {successes}/{len(diagnosis)} (at least {MIN_SUCCESSES} needed)"),
         Check("d", not new_wrong,
-              f"cases with a WRONG_DIAGNOSIS run and none in the v2 run: {len(new_wrong)}{_listed(new_wrong)}"),
+              f"cases with a WRONG_DIAGNOSIS run and none in the v2 run: {len(new_wrong)}{listed(new_wrong)}"),
     ]
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("result", type=Path, help="a v31 development result file")
+def run_checks(data: dict[str, Any], v2: dict[str, Any], traces: Traces) -> list[Check]:
+    runs = data["runs"]
+    invalid = invalid_searches(data, traces)
+    diagnosed = [r for r in runs if r["report_status"] == "diagnosed"]
+    unsearched = [label(r) for r in diagnosed
+                  if not guard_events(traces[r["run_id"]], "allowed", "search_runbooks")]
+    return [
+        Check("a", not invalid, invalid_searches_detail(invalid, len(runs))),
+        Check("b", not unsearched,
+              f"runs with a diagnosed report and an allowed search_runbooks call: "
+              f"{len(diagnosed) - len(unsearched)} of {len(diagnosed)}{listed(unsearched)}"),
+        *outcome_checks(data, v2),
+    ]
+
+
+def report(argv: list[str] | None, version: str, description: str | None,
+           checks_of: Callable[[dict[str, Any], dict[str, Any], Traces], list[Check]]) -> int:
+    """The command line of a version's check script."""
+    parser = argparse.ArgumentParser(description=description, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("result", type=Path, help=f"a {version} development result file")
     args = parser.parse_args(argv)
     try:
         data, v2 = compare.load(args.result), compare.load(V2_RUN)
-        require_comparable(data, v2)
-        checks = run_checks(data, v2, load_traces(data))
+        require_comparable(data, v2, version)
+        checks = checks_of(data, v2, load_traces(data))
     except (CheckError, OSError, json.JSONDecodeError, KeyError) as exc:
         parser.error(str(exc))
-    print(f"v31 run: {args.result.name}\nv2 run:  {V2_RUN.name}")
+    print(f"{version} run: {args.result.name}\nv2 run:  {V2_RUN.name}")
     for check in checks:
         print(check.line())
     return 0 if all(c.passed for c in checks) else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    return report(argv, "v31", __doc__, run_checks)
 
 
 if __name__ == "__main__":

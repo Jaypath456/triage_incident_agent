@@ -35,9 +35,10 @@ TRIAGE_IMAGE=triage:other-tag python3 ui/server.py
   One run at a time, stopped after 300 s (a run with the gateway unreachable takes about 4 min to reach MINIMUM). The gateway chip runs `llm-check` and is shown in
   Live mode only.
 - **Agent version.** Live and Offline runs pass `--agent-version` from the **Agent version**
-  select: v1, v2 (the default), v3 (adds `search_logs` and hybrid runbook ranking) or v31 (v3
-  with clearer argument refusals and a runbook search before a diagnosis). The server
-  accepts only these four values. The select overrides any `TRIAGE_AGENT_VERSION` in `.env`.
+  select: v1, v2 (the default), v3 (adds `search_logs` and hybrid runbook ranking), v31 (v3
+  with clearer argument refusals and a runbook search before a diagnosis) or v32 (v31 with a
+  `search_logs` service filter and a rule for other runbook families). The server accepts only
+  these five values. The select overrides any `TRIAGE_AGENT_VERSION` in `.env`.
 - **Offline** is the same command with `--mode offline-scripted` (scripted model). Its scope
   check uses only the keyword rules; the semantic step (bge-m3 embeddings,
   `src/triage/scope_semantic.py`) runs in Live mode. The Steps list shows which step decided,
@@ -62,12 +63,12 @@ TRIAGE_IMAGE=triage:other-tag python3 ui/server.py
 ## Tabs
 
 - **Run**: workflow graph, budget meters, one row per trace event, and the report. Expanding a
-  `search_logs` step (v3, v31) lists each returned line in time order with its fused rank and its
+  `search_logs` step (v3, v31, v32) lists each returned line in time order with its fused rank and its
   lexical and embedding ranks, or notes that the embedding was unavailable.
 - **Evidence**: baseline results, failure budget, and the v1 vs v2 comparison.
 - **Guardrails**: `src/triage/guardrails.py` with its real line numbers and jump links to the
   main parts, including `allowed_tools` (which read tools each agent version may call;
-  `search_logs` is v3 and v31 only). `/api/source` serves only that file, takes no parameters, and returns
+  `search_logs` is v3, v31 and v32 only). `/api/source` serves only that file, takes no parameters, and returns
   "Source file not found" when it is missing.
 
 ## Tests

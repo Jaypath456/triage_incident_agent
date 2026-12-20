@@ -16,15 +16,15 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 from pydantic import ValidationError
 
-from triage.config import TOOL_SOURCES, AgentBudget, get_budget, get_disabled_sources
+from triage.config import AGENT_BUDGETS, TOOL_SOURCES, AgentBudget, get_budget, get_disabled_sources
 from triage.errors import ConfigError, SchemaError, TransientLLMError, UnknownIncident
 from triage.embeddings import (CACHE_NAME, EmbeddingCache, GatewayEmbedder, HashEmbedder,
                                Semantic)
 from triage.fixtures_store import get_incident
 from triage.guardrails import (allowed_tools, check_request_scope, refusal_for_rule, check_tool_call,
                                flag_evidence, refusal_for_block, wrap_untrusted)
-from triage.llm import (GatewayLLM, LLM, build_system_prompt, build_user_message,
-                        extract_json_objects, parse_action)
+from triage.llm import (FAMILY_REPAIR_ERROR, GatewayLLM, LLM, build_system_prompt,
+                        build_user_message, extract_json_objects, family_is_invalid, parse_action)
 from triage import paths
 from triage.paths import LOGS_DIR, RUNBOOKS_DIR
 from triage.progress import start_line
@@ -34,7 +34,7 @@ from triage.scope_semantic import ScopeCheckUnavailable, default_embedder, seman
 from triage.schemas import (ApprovalRecord, DraftReport, FinalReportAction, RunState, ToolCallAction,
                             ToolResult, report_sha256)
 from triage.tools.export import ExportBlocked, export_report
-from triage.tools import READ_TOOLS
+from triage.tools import READ_TOOLS, versioned_spec
 from triage.tools.common import WindowArgs, format_validation_error
 from triage.trace import TraceWriter
 from triage.validator import validate_report
@@ -272,15 +272,22 @@ def build_graph(llm: LLM | None, trace: TraceWriter, *, reports_dir: Path | None
         try:
             action = parse_action(raw)
         except SchemaError as exc:
-            trace.event("parse", "invalid_action", s, error=str(exc)[:MAX_TRACE_DETAIL_CHARS])
+            objects = extract_json_objects(raw)
+            is_report = len(objects) == 1 and objects[0].get("type") == "final_report"
+            # v32: a bad family value is marked in the trace and explained in the repair message.
+            bad_family = (is_report and AGENT_BUDGETS[s["agent_version"]].reference_family_rule
+                          and family_is_invalid(objects[0]))
+            trace.event("parse", "invalid_action", s, error=str(exc)[:MAX_TRACE_DETAIL_CHARS],
+                        **({"family_error": True} if bad_family else {}))
             if s["repairs"]:
                 return stop(s, "validation_failed", "Report repair did not produce a valid report action.")
-            objects = extract_json_objects(raw)
-            if len(objects) == 1 and objects[0].get("type") == "final_report":
+            if is_report:
                 if s["model_turns"] >= s["max_model_turns"]:
                     return stop(s, "budget_exceeded", "No model budget remains for report repair.")
-                return {"validation_errors": ["Report does not match the final_report JSON schema."],
-                        "model_retry": 0, "route": "repair"}
+                errors = ["Report does not match the final_report JSON schema."]
+                if bad_family:
+                    errors.append(FAMILY_REPAIR_ERROR)  # fixed text, never the model's value
+                return {"validation_errors": errors, "model_retry": 0, "route": "repair"}
             s["messages"].append({"role": "user", "content":
                 "Invalid action. Reply with exactly one JSON object matching the action schema."})
             return {"model_retry": 0, "route": "model"}
@@ -336,7 +343,8 @@ def build_graph(llm: LLM | None, trace: TraceWriter, *, reports_dir: Path | None
                         duration_ms=(time.perf_counter() - started) * 1000)
             return {"route": "model"}
         try:
-            spec = READ_TOOLS[action.tool]
+            spec = versioned_spec(action.tool, READ_TOOLS[action.tool],
+                                  AGENT_BUDGETS[s["agent_version"]].search_logs_service)
             func = partial(spec.hybrid, semantic) if semantic is not None and spec.hybrid else spec.func
             result = flag_evidence(func(**action.args))
         except (TimeoutError, ConnectionError):
@@ -535,7 +543,7 @@ def investigate(incident_id: str, question: str, *, llm: LLM | None = None,
     In real-provider mode the scope check has a second, semantic step (triage.scope_semantic)
     that uses the gateway's embedding model; `scope_embedder` replaces that client in tests.
     `progress`, if given, receives one short status line per step (see triage.progress).
-    `agent_version` picks v1, v2, v3 or v31 (default: TRIAGE_AGENT_VERSION, else v2; see
+    `agent_version` picks v1, v2, v3, v31 or v32 (default: TRIAGE_AGENT_VERSION, else v2; see
     triage.config). v3 ranks runbooks with embeddings as well; `retrieval_embedder` replaces
     that client in tests.
     """
@@ -572,7 +580,7 @@ def investigate(incident_id: str, question: str, *, llm: LLM | None = None,
                     trace_limits={"string_chars": 2000, "list_items": 10, "object_keys": 60})
         if budget is None or disabled is None:
             state.update(status="config_error", halt_reason="Unknown agent version or data source; "
-                         "use v1, v2, v3 or v31, and sources from logs, metrics, runbooks.")
+                         "use v1, v2, v3, v31 or v32, and sources from logs, metrics, runbooks.")
             trace.note(start_line(incident_id, mode, None))
             trace.event("terminal", "config_error", state, reason=state["halt_reason"],
                         service_level="MINIMUM", report=None)

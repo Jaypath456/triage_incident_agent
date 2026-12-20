@@ -414,6 +414,10 @@ a diagnosis. Its checks are in `docs/failure_budget.md`; after a live developmen
 `python -m evaluation.v31_check <result file>` reports them.
 Result: a FAIL (6 events in 4 runs), b PASS 23/23, c FAIL 22/30, d PASS 0; v31 stays experimental, v2 remains the default, and the changes were not tuned after seeing the results.
 
+Agent version v32 (`--agent-version v32`) is v31 plus a `service` filter on `search_logs` and one
+rule, in the prompt and the repair message, for runbooks outside the report families. Its checks are
+in `docs/failure_budget.md` (`python -m evaluation.v32_check <result file>`); it has no live result.
+
 v1 and v2 are unchanged. Full results, each number with its source file:
 `evaluation/results/rag_summary.md`.
 

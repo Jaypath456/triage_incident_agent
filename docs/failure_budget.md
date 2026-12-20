@@ -80,3 +80,27 @@ All four are measured on one v31 development run (suite 1.1.0, live model, 3 rep
 `invalid_arguments` events in 4 runs), b **PASS** (23/23), c **FAIL** (22/30), d **PASS** (0). v31
 stays experimental and v2 remains the default. The two changes were not tuned after seeing these
 results.
+
+## Addendum: agent v32 checks (Dec. 19, 2026)
+
+Written on Dec. 19, 2026, before any v32 run. v32 is v31 with three differences: `search_logs`
+takes an optional `service` filter; the prompt says, next to the family list, that a runbook whose
+family is not in the list is reference material, to be reported as inconclusive with family none;
+and the repair message after a bad family value lists the allowed values and says the same. All
+three were chosen after seeing the v31 result on the development suite, so passing these checks is
+not evidence about new incidents. The checks are not changed after results are seen; a check that
+fails is reported as failed. Rows 1–4 above apply to v32 unchanged.
+
+All four are measured on one v32 development run (suite 1.1.0, live model, 3 reps). The v2 run is
+`evaluation/results/20261219T235739Z_v2_real-provider.json`.
+
+| # | Passes when, in the v32 run |
+|---|---|
+| a | there is at most 1 `search_logs` guard event with the outcome `invalid_arguments`, over all runs |
+| b | no run that had a schema error in the report's `family` field ends `validation_failed` |
+| c | at least 23 of the 30 diagnosis runs succeed (the count of the v2 run) |
+| d | no case has a `WRONG_DIAGNOSIS` run if it had none in the v2 run |
+
+`python -m evaluation.v32_check <v32 result file>` reports PASS or FAIL for each, with the counts.
+
+**Held-out sets are not used to claim accuracy for v32,** because both held-out sets have been seen.

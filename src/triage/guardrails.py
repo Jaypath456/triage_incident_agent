@@ -15,7 +15,7 @@ from triage.config import AGENT_BUDGETS, MAX_TOOL_CALLS, READ_TOOL_NAMES
 from triage.fixtures_store import get_incident
 from triage.schemas import (DegradedToolResult, Evidence, RunState, StrictModel, ToolCallAction,
                             ToolResult)
-from triage.tools import READ_TOOLS
+from triage.tools import READ_TOOLS, versioned_spec
 from triage.tools.common import (accepted_arguments, describe_argument_errors,
                                  format_validation_error, name_arguments, outside_window)
 
@@ -87,8 +87,9 @@ def check_tool_call(action: ToolCallAction, state: RunState) -> GuardDecision:
     if state["tool_calls"] >= state.get("max_tool_calls", MAX_TOOL_CALLS):
         return _refuse("tool budget exhausted")
 
-    version = state.get("agent_version")
-    detailed = version in AGENT_BUDGETS and AGENT_BUDGETS[version].detailed_argument_errors
+    budget = AGENT_BUDGETS.get(state.get("agent_version"))
+    detailed = budget is not None and budget.detailed_argument_errors
+    spec = versioned_spec(action.tool, spec, budget is not None and budget.search_logs_service)
     entry = get_incident(state["incident_id"])
     try:
         args = spec.args_model.model_validate(action.args, context={"entry": entry})

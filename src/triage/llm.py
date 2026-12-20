@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Protocol, get_args, runtime_checkable
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -18,7 +18,7 @@ from triage.config import (
 )
 from triage.errors import ConfigError, SchemaError, TransientLLMError
 from triage.fixtures_store import load_topology
-from triage.schemas import FinalReportAction, ModelAction, ToolCallAction
+from triage.schemas import Family, FinalReportAction, ModelAction, ToolCallAction
 from triage.tools import tool_catalog
 from triage.tools.search_logs import CHANGE_QUERY, ERROR_QUERY
 
@@ -34,6 +34,12 @@ FAMILY_LINES = {
                              "resources normal.",
     "none": "the evidence fits none of the above or cannot separate them; use with status 'inconclusive'.",
 }
+
+
+# v32: said next to the family list, and again when a report names some other family.
+REFERENCE_FAMILY_RULE = ("A runbook whose family is not in this list is reference material. If it fits best, "
+                         "report status inconclusive with family none.")
+FAMILY_REPAIR_ERROR = f"report.family must be one of: {', '.join(get_args(Family))}. {REFERENCE_FAMILY_RULE}"
 
 
 # --------------------------------------------------------------------------- #
@@ -150,6 +156,15 @@ def parse_action(raw: str) -> ToolCallAction | FinalReportAction:
         raise SchemaError(msg[:MAX_MESSAGE_CHARS * 2]) from None
 
 
+def family_is_invalid(action: dict[str, Any]) -> bool:
+    """Whether a final_report object fails the schema at report.family."""
+    try:
+        _ACTION_ADAPTER.validate_python(action)
+    except ValidationError as exc:
+        return any(err["loc"][-2:] == ("report", "family") for err in exc.errors())
+    return False
+
+
 # --------------------------------------------------------------------------- #
 # Prompts                                                                     #
 # --------------------------------------------------------------------------- #
@@ -228,10 +243,13 @@ def build_system_prompt(budget: AgentBudget | None = None) -> str:
     """System prompt: role, topology, families, tools, action format and rules."""
     budget = budget or get_budget()
     families = "\n".join(f"- {name}: {line}" for name, line in FAMILY_LINES.items())
+    if budget.reference_family_rule:
+        families += f"\n{REFERENCE_FAMILY_RULE}"
     tools = "\n\n".join(
         f"### {t['name']}\n{t['description']}\nArguments JSON schema:\n"
         f"{json.dumps(t['parameters'], separators=(',', ':'))}"
-        for t in tool_catalog(budget.tools, hybrid=budget.retrieval == "hybrid")
+        for t in tool_catalog(budget.tools, hybrid=budget.retrieval == "hybrid",
+                              search_logs_service=budget.search_logs_service)
     )
     last_line = f"{RUNBOOK_BEFORE_DIAGNOSIS_LINE}\n" if budget.runbook_before_diagnosis else ""
     return f"""You are an incident triage investigator for the checkout-v1 topology. You investigate one

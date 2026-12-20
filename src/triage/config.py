@@ -29,6 +29,8 @@ class AgentBudget(BaseModel):
     v3: the v2 limits, with runbooks ranked by fused lexical and embedding ranks.
     v31: v3 with argument refusals that name the field and the tool's arguments, and one more
     prompt line asking for a runbook search before a diagnosis.
+    v32: v31 with a service filter on search_logs, and the rule for runbooks of other families
+    in the prompt and in the repair message after a bad family value.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -41,6 +43,8 @@ class AgentBudget(BaseModel):
     tools: tuple[str, ...] = READ_TOOL_NAMES
     detailed_argument_errors: bool = False
     runbook_before_diagnosis: bool = False
+    search_logs_service: bool = False
+    reference_family_rule: bool = False
 
     @property
     def tool_turns(self) -> int:
@@ -56,6 +60,8 @@ AGENT_BUDGETS = {
 }
 AGENT_BUDGETS["v31"] = AGENT_BUDGETS["v3"].model_copy(
     update={"version": "v31", "detailed_argument_errors": True, "runbook_before_diagnosis": True})
+AGENT_BUDGETS["v32"] = AGENT_BUDGETS["v31"].model_copy(
+    update={"version": "v32", "search_logs_service": True, "reference_family_rule": True})
 DEFAULT_AGENT_VERSION = "v2"
 AGENT_VERSION_VAR = "TRIAGE_AGENT_VERSION"
 

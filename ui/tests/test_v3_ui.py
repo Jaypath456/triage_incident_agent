@@ -74,7 +74,7 @@ class VersionSelector(unittest.TestCase):
         self.assertEqual(argv[argv.index("--agent-version") + 1], "v2")
 
     def test_each_version_reaches_the_cli(self) -> None:
-        for version in ("v1", "v2", "v3", "v31"):
+        for version in ("v1", "v2", "v3", "v31", "v32"):
             run, error = server.validate_run({**self.BASE, "version": [version]})
             self.assertIsNone(error)
             argv = server.run_argv("triage-ui-test", run)
