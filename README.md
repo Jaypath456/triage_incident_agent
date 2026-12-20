@@ -353,6 +353,10 @@ python -m evaluation.retrieval_eval --traces evaluation/results/<run>.json
 - `retrieval_eval` measures `search_runbooks` (precision@1, recall@2, MRR) against the gold
   families.
 
+The numbers in this section predate the 11-runbook index and the v3 work; for current v2 and v3
+results see [Retrieval (v3)](#retrieval-v3). `evaluation/baseline.json` now points at
+`20261219T235739Z_v2_real-provider.json`.
+
 **Accepted baseline** (`evaluation/results/20261202T161825Z_v2_real-provider.json`, BullsAI
 `openai/gpt-oss-20b`, temperature 0, 3 reps):
 
@@ -390,6 +394,58 @@ development topology and families.
 
 The other files in `evaluation/results/` are experiments and partial reruns; quote only the
 baseline and the held-out result.
+
+## Retrieval (v3)
+
+Agent version v3 (`--agent-version v3`, or `TRIAGE_AGENT_VERSION=v3`) keeps the v2 budget and
+schedule and changes three things:
+
+- a `search_logs` tool, which ranks one incident's log lines by lexical and embedding
+  similarity, fused by reciprocal rank;
+- the same hybrid ranking in `search_runbooks`;
+- prompt rule 4: start with `search_logs`.
+
+Embeddings come from the same gateway as the model (`TRIAGE_SCOPE_EMBED_MODEL`, default
+`BAAI/bge-m3`). If the embedding call fails,
+`search_logs` falls back to term ranking and marks the result `"semantic": "unavailable"`.
+v1 and v2 are unchanged. Full results, each number with its source file:
+`evaluation/results/rag_summary.md`.
+
+Headline numbers, from live runs of v2 and v3 made side by side (3 reps):
+
+| Suite | v2 correct | v3 correct | Paired difference, 95% | Gate |
+|---|---|---|---|---|
+| Development (D01–D10) | 23/30 = 77% | 22/30 = 73% | −3 points [−40, +33] | WARN |
+| Held-out (H01–H12) | 32/36 = 89% | 26/36 = 72% | −17 points [−44, +11] | BLOCK |
+| Held-out-2 (X01–X08, INC-012 to INC-015) | 7/24 = 29% | 15/24 = 62% | +33 points [0, +67] | PASS |
+
+- **Gains:**
+  - Deployment incidents asked "What caused the incident?" went from 0/3 to 3/3 (D04, X01,
+    X03).
+  - Mean tokens per run fell 24–34% on every suite.
+  - On the five development incidents, a hybrid top 10 holds 23% of the hand-labelled key log
+    events, against 0% on the first page of `query_logs`.
+  - The gain comes from `search_logs` surfacing the relevant error and change lines. Only 4 of
+    the 11 successful deployment runs cite the deploy event itself.
+- **Misses:**
+  - Held-out fell from 89% to 72%. Six no-answer runs failed the report schema twice. Three
+    others abstained after a `dependency_failure` diagnosis without `db_pool_active`, because
+    the repair turn cannot call tools.
+  - One new wrong diagnosis: H11, CPU throttling reported as connection pool exhaustion.
+  - The held-out-2 wrong-diagnosis rate is 6/24, over its budget. Every X07 and X08 run
+    diagnosed the cache stampede as `dependency_failure`.
+  - D09 dropped from 3/3 to 1/3.
+  - On the agent's own runbook queries, recall@2 fell from 100% to 88%.
+
+Known limitations:
+- The harness scores the family, not the faulty component. On INC-013 (X03), two of three
+  runs blamed checkout-api although edge-lb was the service deployed; they still count as
+  correct.
+- The tool, the runbook ranking and the prompt changed together; their effects are not
+  separated.
+- Held-out-2 was written before any v3 code, but by the same developer who designed v3.
+- With 3 reps, a single case can swing by two runs between sessions.
+- Hybrid search always returns `top_k` lines, even for a nonsense query.
 
 ## Web UI
 
@@ -493,6 +549,9 @@ Under v1 (6 model / 7 tool calls, deadline only in the prompt), live runs often 
 budget before a report was submitted: 30% of diagnosis runs ended with no answer. v2 moved the
 deadline into code and had 0/36 no-answer runs in the baseline. The remaining gaps, measured on
 development incidents unless a held-out incident is named:
+
+These measurements predate the 11-runbook index and the v3 work; see
+[Retrieval (v3)](#retrieval-v3) for what changed since.
 
 - **Deployment regressions asked with a generic question usually end inconclusive.** On
   INC-004, "What caused the incident?" (D04) was 0/8 across the baseline and a 5-rep rerun,

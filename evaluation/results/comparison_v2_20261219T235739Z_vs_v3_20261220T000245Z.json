@@ -1,0 +1,111 @@
+{
+ "a": "v2",
+ "b": "v3",
+ "mode": "real-provider",
+ "split": "dev",
+ "unit": "case (mean over repetitions)",
+ "cases": 10,
+ "mean_difference": -0.0333,
+ "bootstrap95": [
+  -0.4,
+  0.3333
+ ],
+ "bootstrap_samples": 10000,
+ "seed": 410510,
+ "reading": "no difference shown (interval includes 0)",
+ "cases_better": 4,
+ "cases_worse": 4,
+ "cases_same": 2,
+ "new_wrong_cases": [],
+ "tokens_change": -0.3445,
+ "per_case": {
+  "D01": {
+   "a": 0.667,
+   "b": 1.0,
+   "diff": 0.333
+  },
+  "D02": {
+   "a": 0.333,
+   "b": 1.0,
+   "diff": 0.667
+  },
+  "D03": {
+   "a": 1.0,
+   "b": 0.0,
+   "diff": -1.0
+  },
+  "D04": {
+   "a": 0.0,
+   "b": 1.0,
+   "diff": 1.0
+  },
+  "D05": {
+   "a": 1.0,
+   "b": 0.667,
+   "diff": -0.333
+  },
+  "D06": {
+   "a": 1.0,
+   "b": 0.333,
+   "diff": -0.667
+  },
+  "D07": {
+   "a": 1.0,
+   "b": 1.0,
+   "diff": 0.0
+  },
+  "D08": {
+   "a": 1.0,
+   "b": 1.0,
+   "diff": 0.0
+  },
+  "D09": {
+   "a": 1.0,
+   "b": 0.333,
+   "diff": -0.667
+  },
+  "D10": {
+   "a": 0.667,
+   "b": 1.0,
+   "diff": 0.333
+  }
+ },
+ "versions": {
+  "v2": {
+   "file_created_utc": "20261219T235739Z",
+   "budget": {
+    "max_model_turns": 10,
+    "max_tool_calls": 8,
+    "enforce_schedule": true
+   },
+   "runs": 30,
+   "success_rate": 0.7667,
+   "abstained_rate": 0.2,
+   "wrong_rate": 0.0,
+   "no_answer_rate": 0.0333,
+   "mean_model_calls": 6.3,
+   "mean_tool_calls": 4.9,
+   "mean_latency_s": 7.56,
+   "mean_tokens": 52436.9,
+   "must_pass_failures": []
+  },
+  "v3": {
+   "file_created_utc": "20261220T000245Z",
+   "budget": {
+    "max_model_turns": 10,
+    "max_tool_calls": 8,
+    "enforce_schedule": true
+   },
+   "runs": 30,
+   "success_rate": 0.7333,
+   "abstained_rate": 0.2333,
+   "wrong_rate": 0.0,
+   "no_answer_rate": 0.0333,
+   "mean_model_calls": 5.13,
+   "mean_tool_calls": 3.9,
+   "mean_latency_s": 4.56,
+   "mean_tokens": 34371.3,
+   "must_pass_failures": []
+  }
+ }
+}

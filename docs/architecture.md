@@ -79,17 +79,20 @@ it is.
 |---|---|---|---|
 | `query_logs` | read | model turns 1–8 (v2) | One incident, bounded page (≤ 50 events) |
 | `query_metrics` | read | model turns 1–8 (v2) | One incident, whole minutes |
-| `search_runbooks` | read | model turns 1–8 (v2) | Ranked runbook sections; Week 4 MRR 0.94 on the agent's queries |
+| `search_runbooks` | read | model turns 1–8 (v2) | Ranked runbook sections; Week 4 MRR 0.94 on the agent's queries. Lexical in v1 and v2; in v3 the lexical and embedding rankings are fused (reciprocal rank fusion) |
+| `search_logs` | read | **v3 only**, model turns 1–8 | One incident's log lines ranked by lexical and embedding scores, fused by reciprocal rank fusion; each line keeps its normal evidence ID and carries its fused, lexical and embedding ranks. Query 3–200 characters, `top_k` 1–20 (default 10), optional `start`/`end` inside the incident window; counts toward the 8 tool calls. If the embedding is unavailable it returns the lexical ranking, marked `"semantic": "unavailable"`. Under v1 and v2 a request for it halts the run (not on that version's allowlist) |
 | `export_report` | write | **never by the model** | Not on the allowlist; a model request halts the run. Called only by the graph's `export` node after a person approves (`src/triage/tools/export.py`); not counted in the tool budget |
 
-Any of the three read tools can be switched off for a run with `--disable-source
-logs|metrics|runbooks`; it then returns "source unavailable" and the run is PARTIAL.
+Any of the three read sources can be switched off for a run with `--disable-source
+logs|metrics|runbooks`; its tools then return "source unavailable" and the run is PARTIAL.
+`search_logs` belongs to the logs source.
 
 ### Where each limit lives
 
 | Limit | Kind | Where |
 |---|---|---|
-| Only three read tools; export, shell and unknown tools halt | Hard | `check_tool_call` allowlist, `src/triage/guardrails.py:62–72` (`READ_TOOLS`) |
+| Only the agent version's read tools (three in v1 and v2, plus `search_logs` in v3); export, shell and unknown tools halt | Hard | `check_tool_call` allowlist, `src/triage/guardrails.py:63–79` (`allowed_tools`, `READ_TOOLS`); each version's `tools` in `AGENT_BUDGETS`, `src/triage/config.py` |
+| `search_logs`: v3 only, one incident's lines, bounded arguments (query 3–200 characters, `top_k` 1–20, `start`/`end` inside the incident window), counted in the 8 tool calls | Hard | allowlist `allowed_tools` (`guardrails.py:63`); incident scope, budget and window checks in `check_tool_call` (`guardrails.py:68–98`); argument schema `SearchLogsArgs`, `src/triage/tools/search_logs.py` |
 | One incident per run | Hard | `check_tool_call` incident scope; `check_request_scope` (`other_incident`) |
 | No remediation or export requests | Hard | Step 1, word rules: `check_request_scope`, `guardrails.py:203`, rules in `REFUSALS` (line 157). Step 2, live only: `semantic_scope`, `src/triage/scope_semantic.py` (bge-m3 nearest labeled examples; refuses only commands). Measured on 50 held-out requests: 4% wrongly refused, 4% wrongly answered (word rules alone: 4% and 52%); `evaluation/scope_eval.py` |
 | ≤ 10 model calls, ≤ 8 tool calls (v2) | Hard | `AGENT_BUDGETS`, `src/triage/config.py:39`; checked in the guard and model nodes |

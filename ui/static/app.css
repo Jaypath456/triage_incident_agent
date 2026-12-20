@@ -232,6 +232,11 @@ details summary:hover { color: var(--text); }
 .step-detail { margin: 0 14px 12px 66px; }
 .step-detail pre { margin: 0; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px; font-size: 14px; max-height: 340px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
 .step-detail .hint { display: block; margin-bottom: 6px; }
+.search-ranks { margin-bottom: 10px; overflow-x: auto; }
+.search-ranks table { border-collapse: collapse; font-size: 14px; }
+.search-ranks th, .search-ranks td { padding: 3px 10px 3px 0; text-align: left; border-bottom: 1px solid var(--border); }
+.search-ranks th { color: var(--muted); font-weight: 500; }
+.search-ranks .num { text-align: right; }
 
 .eid {
   display: inline-flex; align-items: center; font-family: var(--mono); font-size: 15px;

@@ -166,3 +166,15 @@ def test_compare_refuses_different_suites_and_names_the_split(tmp_path):
     stem = tmp_path / "comparison_v2_T1_vs_v3_T2_heldout2"
     assert stem.with_suffix(".json").is_file() and stem.with_suffix(".md").is_file()
     assert "heldout2 suite" in stem.with_suffix(".md").read_text()
+
+
+def test_interval_bound_within_rounding_of_zero_counts_as_zero(monkeypatch):
+    # Seen on held-out-2: the exact lower bound is 0, the float sum gave 6.9e-18.
+    assert compare.read_interval(6.9e-18, 0.6667, "v3") == "no difference shown (interval includes 0)"
+    assert compare.read_interval(-0.6667, -6.9e-18, "v3") == "no difference shown (interval includes 0)"
+    assert compare.read_interval(0.0333, 0.6667, "v3") == "v3 better (interval excludes 0)"
+    assert compare.read_interval(-0.6667, -0.0333, "v3") == "v3 worse (interval excludes 0)"
+    monkeypatch.setattr(compare, "paired_bootstrap", lambda diffs: (6.9e-18, 0.6667))
+    out = compare.compare(results(BASE), _with(results(BASE), version="v3"))
+    assert out["reading"] == "no difference shown (interval includes 0)"
+    assert out["bootstrap95"] == [0.0, 0.6667]

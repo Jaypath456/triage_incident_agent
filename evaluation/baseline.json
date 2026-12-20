@@ -1,4 +1,4 @@
 {
-  "path": "evaluation/results/20261202T161825Z_v2_real-provider.json",
-  "note": "Accepted v2 baseline for the regression gate: final demo version (suite 1.1.0 with P01), live BullsAI, 3 reps, Dec. 2, 2026. Gate vs the previous baseline 20261202T080618Z: PASS."
+  "path": "evaluation/results/20261219T235739Z_v2_real-provider.json",
+  "note": "Accepted v2 baseline for the regression gate: v2 on suite 1.1.0 with the 11-runbook index, live gateway, 3 reps, Dec. 19, 2026, run side by side with v3. Replaces 20261202T161825Z_v2_real-provider.json (four runbooks)."
 }

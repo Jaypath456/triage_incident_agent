@@ -38,7 +38,8 @@ EVAL_TRACES_DIR = ROOT / "evaluation" / "traces"
 MANIFEST_PATH = ROOT / "fixtures" / "manifest.json"
 ENV_FILE = ROOT / ".env"
 GUARDRAILS_SOURCE = ROOT / "src" / "triage" / "guardrails.py"
-JUMP_NAMES = ("check_request_scope", "REFUSALS", "INJECTION_PATTERNS", "UNTRUSTED_PREAMBLE", "check_tool_call")
+JUMP_NAMES = ("check_request_scope", "REFUSALS", "INJECTION_PATTERNS", "UNTRUSTED_PREAMBLE", "allowed_tools",
+              "check_tool_call")
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
@@ -53,6 +54,9 @@ TRACE_GRACE_S = 1.5
 MAX_QUESTION_CHARS = 1000
 SOURCES = ("logs", "metrics", "runbooks")
 MODES = {"live": "real-provider", "offline": "offline-scripted"}
+# Agent versions a Live or Offline run may use (same names as `triage investigate --agent-version`).
+AGENT_VERSIONS = ("v1", "v2", "v3")
+DEFAULT_AGENT_VERSION = "v2"
 PRESETS = [
     {"id": "D06", "label": "D06 full", "incident": "INC-001", "question": "What caused the 503 errors?",
      "disable": []},
@@ -217,19 +221,24 @@ def validate_run(params: dict[str, list[str]]) -> tuple[dict[str, Any] | None, s
     question = (params.get("question") or [""])[0].strip()
     if not question or len(question) > MAX_QUESTION_CHARS or any(ord(c) < 32 and c not in "\t" for c in question):
         return None, f"question must be 1-{MAX_QUESTION_CHARS} characters on one line"
+    version = (params.get("version") or [DEFAULT_AGENT_VERSION])[0]
+    if version not in AGENT_VERSIONS:
+        return None, "version must be v1, v2 or v3"
     disable = []
     for source in params.get("disable", []):
         if source not in SOURCES:
             return None, "disabled sources must be logs, metrics or runbooks"
         if source not in disable:
             disable.append(source)
-    return {"mode": MODES[mode], "incident": incident, "question": question, "disable": disable}, None
+    return {"mode": MODES[mode], "incident": incident, "question": question, "disable": disable,
+            "version": version}, None
 
 
 def run_argv(name: str, run: dict[str, Any]) -> list[str]:
     live = run["mode"] == "real-provider"
     argv = docker_base(name, with_logs=True, with_env=live) + ["investigate", run["incident"], "--question", run["question"],
-                                                 "--mode", run["mode"], "--progress"]
+                                                 "--mode", run["mode"], "--progress",
+                                                 "--agent-version", run.get("version", DEFAULT_AGENT_VERSION)]
     for source in run["disable"]:
         argv += ["--disable-source", source]
     return argv
@@ -490,7 +499,7 @@ class Handler(BaseHTTPRequestHandler):
             argv = run_argv(name, run)
             display = [arg.replace(str(ROOT), "$PWD") for arg in argv]
             self._send("begin", {"mode": run["mode"], "incident": run["incident"], "question": run["question"],
-                                 "disable": run["disable"], "image": IMAGE, "timeout_s": RUN_TIMEOUT_S,
+                                 "disable": run["disable"], "version": run["version"], "image": IMAGE, "timeout_s": RUN_TIMEOUT_S,
                                  "command": display})
             LOGS_DIR.mkdir(exist_ok=True)
             OUTPUT_DIR.mkdir(exist_ok=True)

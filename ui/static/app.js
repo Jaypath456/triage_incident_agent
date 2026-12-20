@@ -313,6 +313,25 @@ function chip(id, opts = {}) {
   return onclick ? h("button", { type: "button", class: cls, title, onclick }, id) : h("span", { class: cls, title }, id);
 }
 
+// search_logs: each returned line with its fused rank and the two rankings it was fused from.
+function searchRanksTable(sr) {
+  if (!sr || !sr.rows || !sr.rows.length) return null;
+  const cell = (v) => h("td", { class: "num mono", text: v === null || v === undefined ? "–" : String(v) });
+  const note = sr.embedding_unavailable
+    ? "Embedding unavailable: ranked by terms only."
+    : "Lines in the order the model saw them (time order). Rank is the fused rank.";
+  return h("div", { class: "search-ranks" },
+    h("span", { class: "hint", text: note }),
+    h("table", {},
+      h("thead", {}, h("tr", {}, ...["Evidence", "Time", "Line", "Rank", "Lexical", "Embedding"]
+        .map((t, i) => h("th", { class: i >= 3 ? "num" : "", text: t })))),
+      h("tbody", {}, ...sr.rows.map((r) => h("tr", {},
+        h("td", {}, chip(r.evidence_id)),
+        h("td", { class: "mono", text: r.ts ? r.ts.slice(11, 19) : "" }),
+        h("td", { text: [r.service, r.event].filter(Boolean).join(" ") }),
+        cell(r.rank), cell(r.lexical_rank), cell(r.embedding_rank))))));
+}
+
 function appendStep(step) {
   $("#timeline-empty").hidden = true;
   const ids = step.evidence_ids || [];
@@ -322,6 +341,7 @@ function appendStep(step) {
   const clipped = step.evidence_count !== null && step.evidence_count !== undefined && step.evidence_count > ids.length;
   const detail = h("div", { class: "step-detail", hidden: true },
     clipped ? h("span", { class: "hint", text: `First ${ids.length} of ${step.evidence_count} items shown.` }) : null,
+    searchRanksTable(step.search_ranks),
     h("pre", { class: "mono", text: step.detail }));
   const row = h("button", { type: "button", class: "step-row", "aria-expanded": "false" },
     h("span", { class: "step-idx", text: `#${String(step.index).padStart(2, "0")}` }),
@@ -559,7 +579,7 @@ async function startRun() {
   const incident = $("#incident").value;
   const question = $("#question").value.trim();
   if (!question) { $("#question").focus(); return; }
-  const params = new URLSearchParams({ mode: S.mode, incident, question });
+  const params = new URLSearchParams({ mode: S.mode, incident, question, version: $("#agent-version").value });
   for (const btn of document.querySelectorAll("#sources .toggle")) {
     if (btn.getAttribute("aria-pressed") === "true") params.append("disable", btn.dataset.source);
   }
@@ -633,7 +653,7 @@ function setRunning(on) {
   S.running = on;
   $("#run-btn").disabled = on;
   $("#run-btn").textContent = on ? "Running" : runLabel();
-  for (const b of document.querySelectorAll("#mode-seg button, .preset")) b.disabled = on;
+  for (const b of document.querySelectorAll("#mode-seg button, .preset, #agent-version")) b.disabled = on;
   clearInterval(S.runTimer);
   if (on) {
     $("#console").hidden = false;

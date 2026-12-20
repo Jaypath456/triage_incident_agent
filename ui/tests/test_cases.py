@@ -14,7 +14,8 @@ import cases  # noqa: E402
 import viewmodel as vm  # noqa: E402
 
 ROOT = UI_DIR.parent
-BASELINE = "20261202T161825Z_v2_real-provider.json"  # evaluation/baseline.json; holds the curated traces
+POINTER = "20261219T235739Z_v2_real-provider.json"  # evaluation/baseline.json
+BASELINE = "20261202T161825Z_v2_real-provider.json"  # the earlier baseline; holds the curated traces
 EARLIER = "20261202T080618Z_v2_real-provider.json"  # earlier v2 run: has a WRONG_DIAGNOSIS and no P01
 STABILITY = "20261202T180538Z_v2_real-provider.json"  # D02, D04, D10 rerun, 5 reps
 V1 = "20261202T081203Z_v1_real-provider.json"
@@ -45,9 +46,10 @@ class FileList(unittest.TestCase):
 
     def test_baseline_is_first_and_named_by_pointer(self) -> None:
         listed = cases.list_files()
-        self.assertEqual(listed[0]["name"], BASELINE)
+        self.assertEqual(listed[0]["name"], POINTER)
         self.assertTrue(listed[0]["baseline"])
-        self.assertEqual(cases.baseline_name(), BASELINE)
+        self.assertEqual(cases.baseline_name(), POINTER)
+        self.assertFalse(self.files[BASELINE]["baseline"])
 
     def test_partial_detection(self) -> None:
         suite_size = len(cases.suite()["cases"])

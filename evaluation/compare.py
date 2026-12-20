@@ -25,6 +25,9 @@ from typing import Any
 
 BOOTSTRAP_SAMPLES = 10_000
 SEED = 410510  # fixed so the interval is reproducible
+# Bootstrap means of thirds do not sum exactly: a bound that should be 0 can come out as 7e-18.
+# Bounds closer to 0 than this count as 0 when deciding whether the interval excludes 0.
+BOUND_TOLERANCE = 1e-9
 
 # What differs between two versions, so the reader knows what a difference cannot be pinned on.
 CONFOUNDS = {
@@ -78,6 +81,17 @@ def _mean(runs: list[dict[str, Any]], key: str) -> float:
     return statistics.mean(r[key] for r in runs) if runs else 0.0
 
 
+def read_interval(low: float, high: float, version: str) -> str:
+    """Plain reading of a bootstrap interval for `version` minus the other version."""
+    low = 0.0 if abs(low) < BOUND_TOLERANCE else low
+    high = 0.0 if abs(high) < BOUND_TOLERANCE else high
+    if low > 0:
+        return f"{version} better (interval excludes 0)"
+    if high < 0:
+        return f"{version} worse (interval excludes 0)"
+    return "no difference shown (interval includes 0)"
+
+
 def compare(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
     """Version b minus version a, paired on the diagnosis cases both files contain."""
     if split(a) != split(b):
@@ -87,12 +101,7 @@ def compare(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
     diffs = [cb[c] - ca[c] for c in shared]
     low, high = paired_bootstrap(diffs)
     mean_diff = statistics.mean(diffs) if diffs else 0.0
-    if low > 0:
-        reading = f"{b['agent_version']} better (interval excludes 0)"
-    elif high < 0:
-        reading = f"{b['agent_version']} worse (interval excludes 0)"
-    else:
-        reading = "no difference shown (interval includes 0)"
+    reading = read_interval(low, high, b["agent_version"])
 
     def runs_of(data):
         return [r for r in data["runs"] if r["kind"] == "diagnosis" and r["case_id"] in shared]

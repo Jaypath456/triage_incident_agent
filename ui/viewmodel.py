@@ -201,6 +201,27 @@ def evidence_ids(event: dict[str, Any]) -> list[str]:
             if isinstance(ev, dict) and isinstance(ev.get("evidence_id"), str)]
 
 
+def search_ranks(event: dict[str, Any]) -> dict[str, Any] | None:
+    """The lines a search_logs call returned, in the order shown to the model (time order), each
+    with its fused rank and its lexical and embedding ranks. None for any other event."""
+    if event.get("event") != "tool" or event.get("tool") != "search_logs":
+        return None
+    result = event.get("result")
+    if not isinstance(result, dict):
+        return None
+    rows = []
+    for ev in result.get("evidence") or []:
+        if not isinstance(ev, dict) or not isinstance(ev.get("evidence_id"), str):
+            continue
+        data = ev.get("data") if isinstance(ev.get("data"), dict) else {}
+        ranks = data.get("search") if isinstance(data.get("search"), dict) else {}
+        rows.append({"evidence_id": ev["evidence_id"], "ts": data.get("ts"), "service": data.get("service"),
+                     "event": data.get("event"), "rank": ranks.get("rank"),
+                     "lexical_rank": ranks.get("lexical_rank"), "embedding_rank": ranks.get("embedding_rank")})
+    # A degraded result is ranked by terms alone; there are no embedding ranks to show.
+    return {"rows": rows, "embedding_unavailable": result.get("semantic") == "unavailable"}
+
+
 # Same wording as triage.progress.format_progress, so a replay shows the lines the CLI printed.
 _PROGRESS_ARGS = ("metric", "service", "level", "event", "contains", "limit", "query")
 
@@ -305,6 +326,7 @@ def step_for(index: int, event: dict[str, Any]) -> dict[str, Any]:
         "tool": event.get("tool"),
         "args": key_args(args) if args is not None else None,
         "evidence_ids": evidence_ids(event),
+        "search_ranks": search_ranks(event),
         "evidence_count": event.get("evidence_count"),
         "flagged_count": event.get("flagged_count"),
         "errors": event.get("errors") or [],

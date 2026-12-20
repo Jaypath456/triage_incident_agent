@@ -53,6 +53,14 @@
             <span class="label">Question</span>
             <textarea id="question" rows="3" maxlength="1000" spellcheck="false"></textarea>
           </label>
+          <label class="field">
+            <span class="label">Agent version</span>
+            <select id="agent-version">
+              <option value="v1">v1</option>
+              <option value="v2" selected>v2</option>
+              <option value="v3">v3 (search_logs, hybrid runbook ranking)</option>
+            </select>
+          </label>
           <div class="field">
             <span class="label">Disable sources</span>
             <div class="toggles" id="sources"></div>
