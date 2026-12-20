@@ -66,15 +66,15 @@ class SearchLogsRanks(unittest.TestCase):
 class VersionSelector(unittest.TestCase):
     BASE = {"mode": ["offline"], "incident": ["INC-004"], "question": ["What caused the incident?"]}
 
-    def test_default_is_v2(self) -> None:
+    def test_default_is_v32(self) -> None:
         run, error = server.validate_run(dict(self.BASE))
         self.assertIsNone(error)
-        self.assertEqual(run["version"], "v2")
+        self.assertEqual(run["version"], "v32")
         argv = server.run_argv("triage-ui-test", run)
-        self.assertEqual(argv[argv.index("--agent-version") + 1], "v2")
+        self.assertEqual(argv[argv.index("--agent-version") + 1], "v32")
 
     def test_each_version_reaches_the_cli(self) -> None:
-        for version in ("v1", "v2", "v3", "v31", "v32"):
+        for version in ("v1", "v2", "v3", "v31", "v32", "v33"):
             run, error = server.validate_run({**self.BASE, "version": [version]})
             self.assertIsNone(error)
             argv = server.run_argv("triage-ui-test", run)
@@ -87,7 +87,7 @@ class VersionSelector(unittest.TestCase):
             self.assertIsNone(run, bad)
             self.assertTrue(error)
 
-    def test_form_offers_every_version_with_v2_selected(self) -> None:
+    def test_form_offers_every_version_with_the_default_selected(self) -> None:
         html = (UI_DIR / "static" / "index.html").read_text(encoding="utf-8")
         select = html.split('<select id="agent-version">', 1)[1].split("</select>", 1)[0]
         self.assertEqual(re.findall(r'<option value="(v\d+)"', select), list(server.AGENT_VERSIONS))

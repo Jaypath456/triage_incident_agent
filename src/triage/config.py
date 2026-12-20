@@ -31,6 +31,8 @@ class AgentBudget(BaseModel):
     prompt line asking for a runbook search before a diagnosis.
     v32: v31 with a service filter on search_logs, and the rule for runbooks of other families
     in the prompt and in the repair message after a bad family value.
+    v33: v32 where, if a report is rejected only because a rule-out metric was never queried, the
+    graph fetches that metric before the repair turn.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -45,6 +47,7 @@ class AgentBudget(BaseModel):
     runbook_before_diagnosis: bool = False
     search_logs_service: bool = False
     reference_family_rule: bool = False
+    auto_fetch_rule_out: bool = False
 
     @property
     def tool_turns(self) -> int:
@@ -62,7 +65,8 @@ AGENT_BUDGETS["v31"] = AGENT_BUDGETS["v3"].model_copy(
     update={"version": "v31", "detailed_argument_errors": True, "runbook_before_diagnosis": True})
 AGENT_BUDGETS["v32"] = AGENT_BUDGETS["v31"].model_copy(
     update={"version": "v32", "search_logs_service": True, "reference_family_rule": True})
-DEFAULT_AGENT_VERSION = "v2"
+AGENT_BUDGETS["v33"] = AGENT_BUDGETS["v32"].model_copy(update={"version": "v33", "auto_fetch_rule_out": True})
+DEFAULT_AGENT_VERSION = "v32"
 AGENT_VERSION_VAR = "TRIAGE_AGENT_VERSION"
 
 
@@ -85,7 +89,7 @@ def get_disabled_sources(names: list[str] | None = None) -> list[str]:
 
 
 def get_budget(version: str | None = None) -> AgentBudget:
-    """Budget for `version`, else TRIAGE_AGENT_VERSION, else the default (v2)."""
+    """Budget for `version`, else TRIAGE_AGENT_VERSION, else the default (v32)."""
     name = (version or os.environ.get(AGENT_VERSION_VAR, "").strip() or DEFAULT_AGENT_VERSION).lower()
     if name not in AGENT_BUDGETS:
         raise ConfigError(f"unknown agent version {name!r}; choose one of {', '.join(AGENT_BUDGETS)}")

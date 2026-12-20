@@ -74,7 +74,7 @@ You should see `Mode: offline-scripted`, the FakeLLM warning,
 `Terminal status: awaiting_review`, `Service level: FULL`, an `AWAITING HUMAN REVIEW` block with
 the run id, the report's SHA-256 and the decision command, `DRAFT — requires human review;
 unapproved`, `diagnosed: connection_pool_exhaustion`, the cited log, metric and runbook IDs,
-`Attempts: model=5/10, tools=4/8 (agent v2)`, a `Trace: .../logs/<run-id>.jsonl` path, and a last line
+`Attempts: model=6/10, tools=5/8 (agent v32)`, a `Trace: .../logs/<run-id>.jsonl` path, and a last line
 starting `SUCCESS - validated draft awaiting human review (diagnosed: connection_pool_exhaustion); run <run-id>`.
 The trace labels the mode and model as `FakeLLM (incident-specific scripts)`. To finish the
 run, approve or reject it:
@@ -244,7 +244,7 @@ model runs may end differently within the same hard limits. Missing configuratio
 returns `config_error`, exit 2, and a trace with zero attempts.
 
 Each run prints one short status line per step to stderr: the run start, every model call
-(`n/10` and seconds under v2), each allowed tool call with its key arguments, each tool result
+(`n/10` and seconds under the default), each allowed tool call with its key arguments, each tool result
 (ok or error, evidence count, `n/8`), the validation result with any errors, a repair
 request, and a final line with the total seconds. The lines never include model text,
 evidence bodies or configuration values. They appear automatically when stderr is a
@@ -412,11 +412,30 @@ Agent version v31 (`--agent-version v31`) is v3 with two differences: a refused 
 the offending argument and lists the accepted ones, and the prompt asks for a runbook search before
 a diagnosis. Its checks are in `docs/failure_budget.md`; after a live development run (3 reps),
 `python -m evaluation.v31_check <result file>` reports them.
-Result: a FAIL (6 events in 4 runs), b PASS 23/23, c FAIL 22/30, d PASS 0; v31 stays experimental, v2 remains the default, and the changes were not tuned after seeing the results.
+Result: a FAIL (6 events in 4 runs), b PASS 23/23, c FAIL 22/30, d PASS 0; v31 stays experimental, and the changes were not tuned after seeing the results.
 
-Agent version v32 (`--agent-version v32`) is v31 plus a `service` filter on `search_logs` and one
-rule, in the prompt and the repair message, for runbooks outside the report families. Its checks are
-in `docs/failure_budget.md` (`python -m evaluation.v32_check <result file>`); it has no live result.
+Agent version v32, **the default**, is v31 plus a `service` filter on `search_logs` and one rule,
+in the prompt and the repair message, for runbooks outside the report families. Live results, 3
+reps:
+
+| Suite | v2 correct | v32 correct | Gate (v32 against v2) |
+|---|---|---|---|
+| Development (D01–D10) | 23/30 = 77% | 26/30 = 87% | WARN: D03 3/3 → 0/3 |
+| Held-out (H01–H12) | 32/36 = 89% | 28/36 = 78% | WARN: mean −11 points, H05 3/3 → 0/3 |
+| Held-out-2 (X01–X08) | 7/24 = 29% | 15/24 = 62% | PASS |
+
+- All four v32 checks **PASS** (`docs/failure_budget.md`, `python -m evaluation.v32_check`).
+- **All three suites had been seen before v32 was built,** so none of these rates says how it does
+  on new incidents. The v2 runs are the earlier ones, not made side by side with v32.
+- **Known limitations:** H05 still fails the rule-out check (`dependency_failure` without
+  `db_pool_active`), and the cache stampede (X07, X08) is still diagnosed as `dependency_failure`
+  (5 of 6 runs).
+
+Agent version v33 (`--agent-version v33`) is v32 plus one change: when a report is rejected only
+because a rule-out metric (such as `db_pool_active`) was never queried, the graph queries it over
+the incident window before the repair turn. The query is not counted in the 8 tool calls, and the
+trace marks it `auto_fetch`. It is experimental and has no live result; its checks are in
+`evaluation/v33_check.py`.
 
 v1 and v2 are unchanged. Full results, each number with its source file:
 `evaluation/results/rag_summary.md`.
@@ -503,7 +522,7 @@ flowchart TD
 ```
 
 The model makes one tool call per action, which keeps the contract simple. The tools are
-`query_logs`, `query_metrics` and `search_runbooks`. Every successful result is checked
+`query_logs`, `query_metrics`, `search_runbooks` and, from v3 on, `search_logs`. Every successful result is checked
 for instruction-like content, wrapped as untrusted data in the conversation, and
 registered in that run's evidence ledger. A diagnosed draft has to cite real IDs that
 cover logs, metrics and a runbook matching its family, and flagged evidence can't be
@@ -514,7 +533,8 @@ checks prove provenance, schema compliance and that this rule-out evidence was r
 and cited; they don't prove that the evidence actually supports the explanation, so human
 review still has to judge that (see Known limitations).
 
-The default agent, **v2**, allows ten model attempts (counting transport retries and report
+The default agent, **v32** (see [Retrieval (v3)](#retrieval-v3)), keeps the limits introduced in
+v2. It allows ten model attempts (counting transport retries and report
 repair) and eight read-tool attempts (counting invalid requests, failures and retries), one
 tool call per model turn. Code enforces the schedule: after each tool result the model sees a
 `[Budget]` line with its position; after model turn 8 tools are closed (a tool request is not
@@ -523,7 +543,7 @@ repair. **v1**, the earlier agent, is still runnable for comparison with `--agen
 or `TRIAGE_AGENT_VERSION=v1`: six model attempts, seven read-tool attempts, and the report
 deadline stated only in the prompt. The run's version is recorded on the trace's `start`
 event and printed on the `Attempts:` line. Under v1, live runs often spent turns 1–5 on
-tools and had no turn left to repair a report; that is the failure v2 targets. Each
+tools and had no turn left to repair a report; that is the failure v2's limits target. Each
 transient model or tool operation can retry once, and every attempt counts. Model
 transport failures are typed explicitly as `TransientLLMError`, and tool timeouts and
 connection errors are retryable. Configuration, schema and argument errors are never

@@ -43,16 +43,20 @@ class Check:
         return f"{'PASS' if self.passed else 'FAIL'}  {self.name}) {self.detail}"
 
 
-def require_comparable(data: dict[str, Any], v2: dict[str, Any], version: str = "v31") -> None:
+SPLIT_NAMES = {"dev": "development", "heldout": "held-out", "heldout2": "held-out-2"}
+
+
+def require_comparable(data: dict[str, Any], v2: dict[str, Any], version: str = "v31",
+                       split: str = "dev") -> None:
     """A partial, scripted or other-suite run could pass the checks without meaning anything."""
     wanted = {"agent_version": version, "mode": "real-provider", "reps": REPS,
               "suite_version": v2["suite_version"]}
     wrong = [f"{key} is {data.get(key)!r}, not {value!r}" for key, value in wanted.items()
              if data.get(key) != value]
-    if compare.split(data) != "dev":
-        wrong.append("it is not a development suite run")
+    if compare.split(data) != split:
+        wrong.append(f"it is not a {SPLIT_NAMES[split]} suite run")
     if wrong:
-        raise CheckError(f"not a {version} development run: " + "; ".join(wrong))
+        raise CheckError(f"not a {version} {SPLIT_NAMES[split]} run: " + "; ".join(wrong))
     runs = sorted((r["case_id"], r["rep"]) for r in data["runs"])
     if runs != sorted((r["case_id"], r["rep"]) for r in v2["runs"]):
         raise CheckError("the run does not hold the same cases and reps as the v2 run")

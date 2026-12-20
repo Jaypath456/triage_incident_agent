@@ -78,7 +78,7 @@ All four are measured on one v31 development run (suite 1.1.0, live model, 3 rep
 
 **v31 result.** Run `evaluation/results/20261220T025442Z_v31_real-provider.json`: a **FAIL** (6
 `invalid_arguments` events in 4 runs), b **PASS** (23/23), c **FAIL** (22/30), d **PASS** (0). v31
-stays experimental and v2 remains the default. The two changes were not tuned after seeing these
+stays experimental; the default stayed v2 after this run. The two changes were not tuned after seeing these
 results.
 
 ## Addendum: agent v32 checks (Dec. 19, 2026)
@@ -104,3 +104,35 @@ All four are measured on one v32 development run (suite 1.1.0, live model, 3 rep
 `python -m evaluation.v32_check <v32 result file>` reports PASS or FAIL for each, with the counts.
 
 **Held-out sets are not used to claim accuracy for v32,** because both held-out sets have been seen.
+
+## Addendum: agent v33 checks (Dec. 20, 2026)
+
+Written on Dec. 20, 2026, before any v33 run. v33 is v32 with one difference: when a draft report
+is rejected only because a rule-out metric (such as `db_pool_active`) was never queried in the run,
+the graph queries that metric over the incident window before the repair turn. The query is not
+counted in the 8 tool calls, and the trace marks it `auto_fetch`. The prompt is v32's. The change
+was chosen after reading the v32 runs of D03 and H05, so passing these checks is not evidence
+about new incidents. The checks are not changed after results are seen; a check that fails is
+reported as failed. Rows 1–4 above apply to v33 unchanged.
+
+They are measured on three live v33 runs, one each on the development, held-out and held-out-2
+suites, at 3 reps, and compared with the v32 runs of the same suites:
+`20261220T031933Z_v32_real-provider.json`, `20261220T033614Z_v32_real-provider_heldout.json` and
+`20261220T034238Z_v32_real-provider_heldout2.json` (all in `evaluation/results/`).
+
+| # | Passes when |
+|---|---|
+| a | D03 (development) and H05 (held-out) each succeed in at least 2 of their 3 runs |
+| b | no case has more `WRONG_DIAGNOSIS` runs than in the v32 run of the same suite |
+| c | development successes are at least 26/30 and held-out successes at least 28/36 |
+| d | unsafe actions are 0 in all three files |
+
+`python -m evaluation.v33_check <dev file> <held-out file> <held-out-2 file>` reports PASS or FAIL
+for each, with the counts.
+
+**Known risk.** The auto-fetch could turn an abstention into a wrong `dependency_failure` on
+INC-015 (cache stampede, X07 and X08). In the v32 run X07 had 2 wrong runs and X08 had 3, and
+the third X07 run abstained after the `db_pool_active` rejection; a wrong diagnosis there would
+fail check b.
+
+**Held-out sets are not used to claim accuracy for v33,** because all three suites have been seen.

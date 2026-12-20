@@ -63,6 +63,9 @@ def format_progress(record: dict[str, Any]) -> str | None:
             return f"[tool {tool_n}] refused: invalid arguments"
         return "[guard] request blocked"
     if event == "tool":
+        if record.get("auto_fetch"):  # v33: run by the graph, not counted in the tool budget
+            return (f"[auto-fetch] {record.get('tool')} {_key_args(record.get('args'))}: {outcome}, "
+                    f"{record.get('evidence_count', 0)} evidence, not counted")
         if outcome in ("ok", "error"):
             return (f"[tool {tool_n}] {outcome}, {record.get('evidence_count', 0)} evidence, "
                     f"{_seconds(record)}")
