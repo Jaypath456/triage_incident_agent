@@ -172,6 +172,8 @@ class Outcome:
 EMPTY_REPLY_REASON = ("The model returned empty message text twice. If your gateway returns "
                       "reasoning without content, set LLM_JSON_MODE=1.")
 MAX_REPAIR_IDS_PER_KIND = 15
+# Diagnostic text kept in trace events: parse errors and the arguments of rejected tool calls.
+MAX_TRACE_DETAIL_CHARS = 500
 
 
 def repair_message(state: WorkflowState) -> str:
@@ -216,6 +218,12 @@ def build_graph(llm: LLM | None, trace: TraceWriter, *, reports_dir: Path | None
     `semantic` is set for hybrid retrieval (v3); tools with a hybrid form then use it."""
     def stop(s: WorkflowState, status: str, reason: str) -> dict[str, Any]:
         return {"status": status, "halt_reason": reason, "route": "finish"}
+
+    def rejected_args(args: dict[str, Any]) -> str:
+        """Arguments of a refused tool call, for the trace only: redacted like any trace value,
+        then serialised and clipped. The model never sees this text."""
+        text = json.dumps(trace.clean(args), ensure_ascii=False, default=str)
+        return text[:MAX_TRACE_DETAIL_CHARS]
 
     def model(s: WorkflowState) -> dict[str, Any]:
         if s["model_turns"] >= s["max_model_turns"]:
@@ -263,8 +271,8 @@ def build_graph(llm: LLM | None, trace: TraceWriter, *, reports_dir: Path | None
                 return stop(s, "model_failed", EMPTY_REPLY_REASON)
         try:
             action = parse_action(raw)
-        except SchemaError:
-            trace.event("parse", "invalid_action", s)
+        except SchemaError as exc:
+            trace.event("parse", "invalid_action", s, error=str(exc)[:MAX_TRACE_DETAIL_CHARS])
             if s["repairs"]:
                 return stop(s, "validation_failed", "Report repair did not produce a valid report action.")
             objects = extract_json_objects(raw)
@@ -285,13 +293,15 @@ def build_graph(llm: LLM | None, trace: TraceWriter, *, reports_dir: Path | None
         decision = check_tool_call(action, s)
         if decision.halt:
             refusal = refusal_for_block(decision.reason, allowed_tools(s["agent_version"]))
-            trace.event("guard", "blocked", s, reason=decision.reason, refusal_rule=refusal["rule"])
+            trace.event("guard", "blocked", s, reason=decision.reason, refusal_rule=refusal["rule"],
+                        tool=action.tool, rejected_args=rejected_args(action.args))
             return {**stop(s, "halted", decision.reason), "refusal": refusal}
         if s["repairs"]:
             return stop(s, "validation_failed", "Report repair must return a final_report action.")
         if s["tools_closed"]:
             # v2: not run and not counted as a tool attempt; the model turn was already spent.
-            trace.event("guard", "tools_closed", s, tool=action.tool)
+            trace.event("guard", "tools_closed", s, tool=action.tool,
+                        rejected_args=rejected_args(action.args))
             s["messages"].append({"role": "user", "content": "Tool not run. " + TOOLS_CLOSED_MESSAGE})
             return {"route": "model"}
         if s["tool_calls"] >= s["max_tool_calls"]:
@@ -299,7 +309,8 @@ def build_graph(llm: LLM | None, trace: TraceWriter, *, reports_dir: Path | None
         if not decision.allowed:
             # Invalid requests count, but deterministic errors never dispatch or retry.
             s["tool_calls"] += 1
-            trace.event("guard", "invalid_arguments", s, tool=action.tool, reason=decision.reason)
+            trace.event("guard", "invalid_arguments", s, tool=action.tool, reason=decision.reason,
+                        rejected_args=rejected_args(action.args))
             note = f"Tool refused: {decision.reason}"
             if s["enforce_schedule"]:
                 note += "\n" + budget_line(s)

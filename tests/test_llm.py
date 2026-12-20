@@ -126,6 +126,12 @@ def test_v1_and_v2_prompts_are_unchanged(version: str) -> None:
     assert "search_logs" not in prompt and "meaning similarity" not in prompt
 
 
+def test_v3_prompt_is_unchanged() -> None:
+    """Recorded after the live v3 runs of 2026-12-20; the v3 prompt must stay byte-identical."""
+    expected = (GOLDEN / "system_prompt_v3.txt").read_bytes()
+    assert build_system_prompt(AGENT_BUDGETS["v3"]).encode("utf-8") == expected
+
+
 def test_v3_prompt_offers_search_logs_and_changes_rule_4() -> None:
     v2, v3 = build_system_prompt(AGENT_BUDGETS["v2"]), build_system_prompt(AGENT_BUDGETS["v3"])
     assert "### search_logs" in v3
