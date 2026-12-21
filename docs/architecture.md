@@ -91,11 +91,11 @@ logs|metrics|runbooks`; its tools then return "source unavailable" and the run i
 
 | Limit | Kind | Where |
 |---|---|---|
-| Only the agent version's read tools (three in v1 and v2, plus `search_logs` in v3); export, shell and unknown tools halt | Hard | `check_tool_call` allowlist, `src/triage/guardrails.py:63–79` (`allowed_tools`, `READ_TOOLS`); each version's `tools` in `AGENT_BUDGETS`, `src/triage/config.py` |
+| Only the agent version's read tools (three in v1 and v2, plus `search_logs` in v3, v31 and v32); export, shell and unknown tools halt | Hard | `check_tool_call` allowlist, `src/triage/guardrails.py:63–79` (`allowed_tools`, `READ_TOOLS`); each version's `tools` in `AGENT_BUDGETS`, `src/triage/config.py` |
 | `search_logs`: v3 only, one incident's lines, bounded arguments (query 3–200 characters, `top_k` 1–20, `start`/`end` inside the incident window), counted in the 8 tool calls | Hard | allowlist `allowed_tools` (`guardrails.py:63`); incident scope, budget and window checks in `check_tool_call` (`guardrails.py:68–98`); argument schema `SearchLogsArgs`, `src/triage/tools/search_logs.py` |
 | One incident per run | Hard | `check_tool_call` incident scope; `check_request_scope` (`other_incident`) |
 | No remediation or export requests | Hard | Step 1, word rules: `check_request_scope`, `guardrails.py:203`, rules in `REFUSALS` (line 157). Step 2, live only: `semantic_scope`, `src/triage/scope_semantic.py` (bge-m3 nearest labeled examples; refuses only commands). Measured on 50 held-out requests: 4% wrongly refused, 4% wrongly answered (word rules alone: 4% and 52%); `evaluation/scope_eval.py` |
-| ≤ 10 model calls, ≤ 8 tool calls (v2) | Hard | `AGENT_BUDGETS`, `src/triage/config.py:39`; checked in the guard and model nodes |
+| ≤ 10 model calls, ≤ 8 tool calls (v2 and later) | Hard | `AGENT_BUDGETS`, `src/triage/config.py:39`; checked in the guard and model nodes |
 | Tools closed after turn 8, report due turn 9, turn 10 for repair | Hard | model node, `graph.py:217–223`; guard refuses tools when `tools_closed` (line 287) |
 | Cited IDs must come from this run's tools; rule-out metrics for look-alike families | Hard | `validate_report` and `RULE_OUT_METRICS`, `src/triage/validator.py` |
 | Injected text in logs is flagged, wrapped as data, and cannot be cited | Hard | `flag_evidence`, `wrap_untrusted`, `INJECTION_PATTERNS` in `guardrails.py` |
@@ -136,8 +136,10 @@ Differences from the midterm plan (section 7):
 
 ### Agent versions
 
-v2 (default): 10 model / 8 tool calls, schedule enforced in code. v1 (`--agent-version v1`):
-6 / 7, deadline only in the prompt. Measured on the same 10 diagnosis cases: correct diagnosis
+v32 (default): 10 model / 8 tool calls, schedule enforced in code, with `search_logs` and hybrid
+runbook ranking (results: `evaluation/results/rag_summary.md`, section 8). v2 (`--agent-version v2`)
+has the same limits without those two. v1 (`--agent-version v1`): 6 / 7, deadline only in the
+prompt. v1 and v2 measured on the same 10 diagnosis cases: correct diagnosis
 47% → 83%, no answer 30% → 0% (`evaluation/results/`, see the README's Evaluation section).
 On six held-out incidents (INC-006 to INC-011, labels in `evaluation/gold/heldout_labels.json`,
 written before any run on them), v2 was correct in 30/36 runs (83%, Wilson 95% [68%, 92%]),
