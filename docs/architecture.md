@@ -87,6 +87,16 @@ Any of the three read sources can be switched off for a run with `--disable-sour
 logs|metrics|runbooks`; its tools then return "source unavailable" and the run is PARTIAL.
 `search_logs` belongs to the logs source.
 
+The runbook library has 11 runbooks, and `search_runbooks` indexes, ranks and cites all 11. The
+report schema has four diagnosable families (connection-pool exhaustion, disk exhaustion,
+dependency failure, deployment regression); a diagnosed report must cite logs, metrics and a
+runbook of its own family. The other seven runbooks (cache stampede, certificate expiry, DNS
+resolution failure, memory leak, rate-limit throttling, slow-query regression, thread-pool
+saturation) have no report family, so the agent cannot diagnose them. When one fits, it
+identifies the runbook, cites it and reports `inconclusive` with family `none`, for human
+follow-up. The validator accepts such a citation in an inconclusive report and rejects it in a
+diagnosed one.
+
 ### Where each limit lives
 
 | Limit | Kind | Where |
@@ -108,7 +118,7 @@ logs|metrics|runbooks`; its tools then return "source unavailable" and the run i
 |---|---|---|---|
 | Per-run state | Conversation, budget counters, evidence ledger | In memory (`WorkflowState`) | One run; discarded at the terminal state |
 | Paused-run state | The full state of a run awaiting review | SQLite, `output/checkpoints.db` (LangGraph `SqliteSaver`, keyed by `run_id`) | Kept for the course; no deletion step yet |
-| Runbooks | Four versioned runbooks | `runbooks/` in the repository | Until the files change |
+| Runbooks | 11 versioned runbooks | `runbooks/` in the repository | Until the files change |
 | Run traces | One JSONL record per step (tokens, latency, attempts, outcome), including the pause, the decision and the export | `logs/<run_id>.jsonl` (git-ignored); curated copies in `evaluation/traces/` | Kept for the course |
 | Exported reports | Approved report and its approval record (reviewer, decision, reason, time, SHA-256) | `output/reports/<run_id>.md` and `.approval.json` (git-ignored) | Kept for the course |
 
@@ -236,7 +246,7 @@ development incident is not a held-out evaluation or a proof of diagnostic accur
 | `export_report` tool | Writes the approved report and an audit record. | Validated report and approval record. | One Markdown report and one audit record in the output directory. |
 | Incident logs (data source) | Holds synthetic timestamped JSONL events for registered incidents. | Nothing (static files). | Nothing. |
 | Incident metrics (data source) | Holds synthetic timestamped CSV measurements for registered incidents. | Nothing (static files). | Nothing. |
-| Runbooks (data source) | Holds 6 to 8 versioned Markdown runbooks. | Nothing (static files). | Nothing. |
+| Runbooks (data source) | Holds 11 versioned Markdown runbooks. | Nothing (static files). | Nothing. |
 | Runbook retrieval index (data source) | Keeps a persistent index of runbook passages keyed by version. | Runbook files at build time. | The index, on rebuild only. |
 | Incident manifest (data source) | Lists the allowed incident IDs and their bundle files. | Versioned fixture registry. | Nothing. |
 | SQLite store (data source) | Holds run state, evidence registry, report versions and review decisions. | Rows for the current run. | Run state, report versions and review decisions. |
@@ -256,7 +266,7 @@ development incident is not a held-out evaluation or a proof of diagnostic accur
 | Incident logs | JSONL | `query_logs`. Read-only, one registered incident ID per call and bounded output with a truncation flag. |
 | Incident metrics | CSV | `query_metrics`. Read-only and one registered incident ID per call. |
 | Incident manifest | Versioned local file (exact format is an open risk until built) | Input validation looks up the incident ID in an allowlist. No free-form paths. |
-| Runbooks | Markdown, 6 to 8 versioned files | `search_runbooks` over the retrieval index. Read-only. |
+| Runbooks | Markdown, 11 versioned files | `search_runbooks` over the retrieval index. Read-only. |
 | Runbook retrieval index | Persistent local index keyed by runbook version | `search_runbooks` returns only version-compatible passages. |
 | Run state and review decisions | SQLite | Workflow code only. The model never queries it. |
 | Output directory | Local folder | Written only by `export_report` after approval. |
@@ -348,7 +358,7 @@ A report enters review as `diagnosed`, `inconclusive` or `budget_exceeded`. The 
 | Type | Contents | Store | Lifespan | Deletion key |
 |---|---|---|---|---|
 | In-context | Question, system prompt, tool results and evidence IDs for this run | LLM prompt | One investigation. Dropped at any terminal state. | `run_id` (never saved by itself) |
-| Runbook retrieval index | Passages from 6 to 8 runbooks with passage IDs and versions | Local index on disk, rebuilt by a script | Persists across runs and is replaced when a runbook version changes | `runbook_version` |
+| Runbook retrieval index | Passages from all 11 runbooks with passage IDs and versions | Local index on disk, rebuilt by a script | Persists across runs and is replaced when a runbook version changes | `runbook_version` |
 | Investigation state | Run state, budget counters, evidence registry and report versions with hashes | SQLite | Kept through course evaluation. Retention after the course is an **open risk**. | `run_id` |
 | Review decisions | Decision, reviewer, timestamp, report hash, edit diff and reason | SQLite | Kept with the run through course evaluation. Later retention is an **open risk**. | `run_id` and `report_id` |
 | Run traces | Model turns, tool calls and results, budget counters, status, latency and token cost | One JSONL file per run in `logs/` | Kept through course evaluation. Later retention is an **open risk**. | `run_id` |

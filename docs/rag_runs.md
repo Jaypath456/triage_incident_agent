@@ -11,6 +11,11 @@ result files of 2026-12-20. The steps below were run when v3 was the first stage
 wrote are labelled `v3`. Stages 2 to 4 were run with `v31`, `v32` and `v33`, which can no longer be
 selected.
 
+**Runbook library.** There are 11 runbooks. All 11 are indexed, ranked and cited by
+`search_runbooks`. The agent diagnoses the four report families. For the other seven it
+identifies the matching runbook and reports `inconclusive` with that runbook cited, for human
+follow-up; it does not diagnose them.
+
 ### v3 development stages
 
 | Stage | Id in the result files | Tag | Result files (`evaluation/results/`) | Correct (dev / held-out / held-out-2) |

@@ -10,11 +10,15 @@ first pass. Given a registered synthetic incident on the fixed `checkout-v1` top
 it queries the real fixture logs, metrics and versioned runbooks through a bounded
 LangGraph workflow and returns a cited **draft for human review**.
 
-It covers four incident families: connection-pool exhaustion, disk exhaustion,
-dependency failure and deployment regression. If the evidence is thin or the incident
-falls outside those families, the agent should say so with an inconclusive report
-instead of guessing. This is a course simulation, and we make no production-readiness
-claim.
+The runbook library has 11 runbooks. All 11 are indexed, ranked and cited by
+`search_runbooks`. The agent diagnoses four incident families: connection-pool exhaustion,
+disk exhaustion, dependency failure and deployment regression. The other seven runbooks
+(cache stampede, certificate expiry, DNS resolution failure, memory leak, rate-limit
+throttling, slow-query regression and thread-pool saturation) have no diagnosis in the
+report. When one of them fits, the agent identifies it, cites it and reports inconclusive for
+human follow-up. If the evidence is thin or the incident matches no family, it also reports
+inconclusive instead of guessing. This is a course simulation, and we make no
+production-readiness claim.
 
 ## Run with Docker (graded run)
 
@@ -407,8 +411,9 @@ these things:
 - prompt rule 4: start with `search_logs`;
 - a refused tool call names the offending argument and lists the accepted ones;
 - the prompt asks for a runbook search before a diagnosis, and says that a runbook whose family is
-  not in the report's family list is reference material (report `inconclusive`, family `none`);
-  the repair message after a family schema error says the same.
+  not in the report's family list is reference material: the agent cites it and reports
+  `inconclusive`, family `none`, for human follow-up. Seven of the 11 runbooks are in that group.
+  The repair message after a family schema error says the same.
 
 Embeddings come from the same gateway as the model (`TRIAGE_SCOPE_EMBED_MODEL`, default
 `BAAI/bge-m3`). If the embedding call fails, `search_logs` falls back to term ranking and marks
@@ -665,7 +670,7 @@ are scrubbed from trace values and keys.
 
 ## Implementation status and known gaps
 
-Implemented: five deterministic development bundles, four runbooks, integrity checks, three
+Implemented: five deterministic development bundles, 11 runbooks (four diagnosable families, seven cited for human follow-up), integrity checks, three
 tested read tools, strict contracts, prompt construction, GatewayLLM and FakeLLM, the bounded
 LangGraph workflow (agent v1 and v2), citation and rule-out validation with repair, request-scope
 refusals, levels of service, `--disable-source` degradation, the CLI, JSONL traces, Docker, the
