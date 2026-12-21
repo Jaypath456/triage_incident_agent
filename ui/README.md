@@ -35,9 +35,8 @@ TRIAGE_IMAGE=triage:other-tag python3 ui/server.py
   One run at a time, stopped after 300 s (a run with the gateway unreachable takes about 4 min to reach MINIMUM). The gateway chip runs `llm-check` and is shown in
   Live mode only.
 - **Agent version.** Live and Offline runs pass `--agent-version` from the **Agent version**
-  select: v1, v2, v3 or v4. v3 is the default: `search_logs` with a `service` filter, hybrid runbook ranking,
-  argument refusals that name the field, and rules for runbook searches and report families. v4 is v3
-  with all 11 runbook families diagnosable. The server accepts only these four values. The select overrides any `TRIAGE_AGENT_VERSION` in `.env`.
+  select: v1, v2 or v3 (the default: `search_logs` with a `service` filter, hybrid runbook ranking,
+  argument refusals that name the field, and rules for runbook searches and report families). The server accepts only these three values. The select overrides any `TRIAGE_AGENT_VERSION` in `.env`.
 - **Offline** is the same command with `--mode offline-scripted` (scripted model). Its scope
   check uses only the keyword rules; the semantic step (bge-m3 embeddings,
   `src/triage/scope_semantic.py`) runs in Live mode. The Steps list shows which step decided,

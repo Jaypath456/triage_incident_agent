@@ -52,19 +52,8 @@ def format_progress(record: dict[str, Any]) -> str | None:
         return f"[model {model_n}] {outcome.replace('_', ' ')}, {_seconds(record)}"
     if event == "parse" and outcome == "empty_reply":
         return f"[model {model_n}] empty reply ({record.get('consecutive')} in a row)"
-    if event == "parse" and outcome == "fields_dropped":
-        names = ", ".join(str(n) for n in record.get("dropped") or [])
-        kept = "valid" if record.get("valid") else "still not valid"
-        return f"[repair] dropped fields not in the report schema: {names}; {kept}"
     if event == "parse":
         return f"[model {model_n}] not a valid action"
-    if event == "tool" and record.get("auto_fetch"):
-        # v4: queried by the graph before the repair turn; not a tool attempt of the model.
-        args = record.get("args") or {}
-        return (f"[auto-fetch] query_metrics metric={args.get('metric')}: {outcome}, "
-                f"{record.get('evidence_count', 0)} evidence, {_seconds(record)}")
-    if event == "auto_fetch":
-        return f"[auto-fetch] skipped: {record.get('reason')}"
     if event == "guard":
         if outcome == "allowed":
             # The guard runs before the attempt is counted, so number the call about to start.

@@ -177,9 +177,5 @@ def test_every_split_has_disjoint_incidents_matching_its_labels():
         labels = set(harness.load_gold(gold_path))
         cases = json.loads(suite_path.read_text())["cases"]
         assert {c["incident_id"] for c in cases} <= labels, split
-        # held-out-3 reuses INC-012..015 (cases X01-X08), INC-005 and INC-010 (Z01-Z04) and adds incidents
-        # of its own (INC-016..021)
-        reused = set(harness.load_gold(harness.SUITES["heldout2"][1])) | {"INC-005", "INC-010"} \
-            if split == "heldout3" else set()
-        assert not (labels - reused) & seen, split
+        assert not labels & seen, split
         seen |= labels

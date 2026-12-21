@@ -19,14 +19,6 @@ MAX_TOOL_CALLS = 7  # read-tool attempts; export is deferred in this checkpoint
 
 READ_TOOL_NAMES = ("query_logs", "query_metrics", "search_runbooks")
 
-# Report families, as the schema names them. v1 to v3 diagnose the first four; v4 diagnoses all 11.
-# "none" is always allowed, with status inconclusive.
-BASE_FAMILIES = ("connection_pool_exhaustion", "disk_exhaustion", "dependency_failure",
-                 "deployment_regression", "none")
-V4_FAMILIES = (*BASE_FAMILIES[:-1], "cache_stampede", "certificate_expiry", "dns_resolution_failure",
-               "memory_leak", "rate_limit_throttling", "slow_query_regression",
-               "thread_pool_saturation", "none")
-
 
 class AgentBudget(BaseModel):
     """Per-run limits and retrieval settings for one agent version.
@@ -38,11 +30,6 @@ class AgentBudget(BaseModel):
     tool (with a service filter), argument refusals that name the field and the tool's arguments,
     a prompt line asking for a runbook search before a diagnosis, and the rule for runbooks of
     other families in the prompt and in the repair message after a bad family value.
-    v4: the v3 settings with all 11 runbook families diagnosable, so there is no reference-only
-    rule; the repair message after a bad family value still lists the allowed values. On top of
-    that: missing rule-out metrics are fetched before the repair turn (auto_fetch), keys outside the
-    report schema are dropped from the repair reply (repair_field_cleanup), and runbooks carry the
-    "Distinguish from" additions of runbooks/distinguish_v4.json (distinguish_additions).
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -56,11 +43,6 @@ class AgentBudget(BaseModel):
     detailed_argument_errors: bool = False
     runbook_before_diagnosis: bool = False
     reference_family_rule: bool = False
-    families: tuple[str, ...] = BASE_FAMILIES
-    family_error_hint: bool = False
-    auto_fetch: bool = False
-    repair_field_cleanup: bool = False
-    distinguish_additions: bool = False
 
     @property
     def tool_turns(self) -> int:
@@ -74,12 +56,7 @@ AGENT_BUDGETS = {
     "v3": AgentBudget(version="v3", max_model_turns=10, max_tool_calls=8, enforce_schedule=True,
                       retrieval="hybrid", tools=(*READ_TOOL_NAMES, "search_logs"),
                       detailed_argument_errors=True, runbook_before_diagnosis=True,
-                      reference_family_rule=True, family_error_hint=True),
-    "v4": AgentBudget(version="v4", max_model_turns=10, max_tool_calls=8, enforce_schedule=True,
-                      retrieval="hybrid", tools=(*READ_TOOL_NAMES, "search_logs"),
-                      detailed_argument_errors=True, runbook_before_diagnosis=True,
-                      families=V4_FAMILIES, family_error_hint=True, auto_fetch=True,
-                      repair_field_cleanup=True, distinguish_additions=True),
+                      reference_family_rule=True),
 }
 DEFAULT_AGENT_VERSION = "v3"
 AGENT_VERSION_VAR = "TRIAGE_AGENT_VERSION"

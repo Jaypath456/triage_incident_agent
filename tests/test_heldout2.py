@@ -69,7 +69,7 @@ def test_manifest_entry_and_checksums(incident_id: str) -> None:
 def test_generator_reproduces_every_committed_file() -> None:
     files = generate_fixtures.generate()
     assert {p.name for p in files if p.parent.name == "gold"} == {
-        "dev_labels.json", "heldout_labels.json", "heldout2_labels.json", "heldout3_labels.json"}
+        "dev_labels.json", "heldout_labels.json", "heldout2_labels.json"}
     for path, data in files.items():
         assert path.read_bytes() == data, path
 
