@@ -29,7 +29,7 @@ is never built into the image; it is passed at run time from your local `.env`.
 ```bash
 cp .env.example .env        # then set OPENAI_API_KEY (and OPENAI_MODEL if different)
 docker build -t triage .
-docker run --rm --env-file .env -v "$PWD/logs:/app/logs" -v "$PWD/output:/app/output" triage investigate INC-001 --question "What caused the 503 errors?" --mode real-provider
+docker run --rm --env-file .env -v "$PWD/logs:/app/logs" -v "$PWD/output:/app/output" triage investigate INC-001 --question "What caused the incident?" --mode real-provider
 ```
 
 The two `-v` mounts keep each run's JSONL trace in `logs/` and the human-review state and
@@ -71,7 +71,7 @@ distribution. Direct dependencies are pinned in `requirements.txt`.
 ## Offline demonstration (no credentials or network)
 
 ```bash
-python -m triage investigate INC-001 --question "What caused the 503 errors?" --mode offline-scripted
+python -m triage investigate INC-001 --question "What caused the incident?" --mode offline-scripted
 ```
 
 You should see `Mode: offline-scripted`, the FakeLLM warning,
@@ -210,7 +210,7 @@ cp .env.example .env
 # Edit .env locally: set OPENAI_API_KEY, OPENAI_BASE_URL and OPENAI_MODEL to your gateway values
 # (the older LLM_API_KEY, LLM_BASE_URL and LLM_MODEL names still work and take precedence).
 # LLM_TIMEOUT_S defaults to 60. JSON mode is on by default; see below.
-python -m triage investigate INC-001 --question "What caused the 503 errors?" --mode real-provider
+python -m triage investigate INC-001 --question "What caused the incident?" --mode real-provider
 ```
 
 `.env.example` contains placeholders only, and `.env` plus any local env variants are
@@ -262,7 +262,7 @@ with the status and reason. After `triage review`, the verdict is `SUCCESS` (app
 exported), `REJECTED`, `BLOCKED` (export blocked) or `FAILED` (review expired). For example:
 
 ```bash
-python -m triage investigate INC-001 --question "What caused the 503 errors?" --mode offline-scripted --progress
+python -m triage investigate INC-001 --question "What caused the incident?" --mode offline-scripted --progress
 ```
 
 `--start` and `--end` are optional ISO-8601 timestamps with time zones, and each defaults

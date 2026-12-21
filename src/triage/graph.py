@@ -37,7 +37,7 @@ from triage.tools.export import ExportBlocked, export_report
 from triage.tools import READ_TOOLS
 from triage.tools.common import WindowArgs, format_validation_error
 from triage.trace import TraceWriter
-from triage.validator import validate_report
+from triage.validator import rule_out_only, validate_report
 
 
 class WorkflowState(RunState):
@@ -57,6 +57,7 @@ class WorkflowState(RunState):
     tools_closed: bool
     disabled_sources: list[str]  # Week 13 degradation: sources switched off for this run
     review: bool  # Week 8: pause FULL/PARTIAL drafts for a human decision before any export
+    auto_fetch: dict[str, Any] | None  # v3: the metrics fetched before the repair turn; None until tried
     draft_status: str | None  # status at finish, kept while the run is in review
     paused_at: str | None
     report_sha256: str | None  # the exact report version the reviewer is shown
@@ -207,6 +208,25 @@ def budget_line(state: WorkflowState) -> str:
             f"tool calls {state['tool_calls']} of {state['max_tool_calls']} used. Tools are allowed "
             f"through turn {state['tool_turns']}; final_report is due by turn {state['tool_turns'] + 1}; "
             f"turn {state['max_model_turns']} is reserved for one repair.")
+
+
+def auto_fetch_note(metrics: list[str], ids: list[str]) -> str:
+    """v3: said after the fetched result, in the repair message. Fixed text and our own IDs."""
+    return (f"The system queried {', '.join(metrics)} over the incident window for you; the result is "
+            f"above (evidence: {', '.join(ids)}). You may keep your diagnosis and cite "
+            f"{'it' if len(ids) == 1 else 'them'}, or change to status inconclusive with family none "
+            "if the data does not support the diagnosis.")
+
+
+def rule_out_metrics_to_fetch(report: DraftReport, state: WorkflowState, errors: list[str]) -> list[str]:
+    """v3: the metrics to fetch before repair. Only those the validator names as the sole reason for
+    the rejection, none that an earlier query in this run already returned, and none while the
+    metrics source is off."""
+    if "metrics" in state["disabled_sources"]:
+        return []
+    returned = {ev.evidence_id.split(":")[2] for ev in state["evidence_ledger"].values()
+                if ev.kind == "metric" and ev.evidence_id.count(":") >= 3}
+    return [metric for metric in rule_out_only(report, state, errors) if metric not in returned]
 
 
 def build_graph(llm: LLM | None, trace: TraceWriter, *, reports_dir: Path | None = None,
@@ -373,6 +393,36 @@ def build_graph(llm: LLM | None, trace: TraceWriter, *, reports_dir: Path | None
                     duration_ms=(time.perf_counter() - started) * 1000)
         return {"route": "model"}
 
+    def fetch_rule_out_metrics(s: WorkflowState, report: DraftReport, errors: list[str]) -> dict[str, Any]:
+        """v3: query the missing rule-out metrics over the incident window, once per run. Not counted
+        as a tool call; the trace marks each query auto_fetch. A failed query changes nothing else."""
+        fetched: list[str] = []
+        ids: list[str] = []
+        outputs: list[str] = []
+        for metric in rule_out_metrics_to_fetch(report, s, errors):
+            args = {"incident_id": s["incident_id"], "metric": metric,
+                    "start": s["window_start"], "end": s["window_end"]}
+            reason = f"validator: {metric} is required to rule out {report.family} and was not queried in this run"
+            started = time.perf_counter()
+            try:
+                result = flag_evidence(READ_TOOLS["query_metrics"].func(**args))
+            except Exception:
+                trace.event("tool", "failure", s, tool="query_metrics", args=args, auto_fetch=True,
+                            reason=reason, error="Tool failed; raw exception withheld.",
+                            duration_ms=(time.perf_counter() - started) * 1000)
+                continue
+            trace.event("tool", "ok" if result.ok else "error", s, tool="query_metrics", args=args,
+                        auto_fetch=True, reason=reason, result=result.model_dump(mode="json"),
+                        evidence_count=len(result.evidence),
+                        flagged_count=sum(bool(ev.untrusted_flags) for ev in result.evidence),
+                        duration_ms=(time.perf_counter() - started) * 1000)
+            if result.ok:
+                s["evidence_ledger"].update({ev.evidence_id: ev for ev in result.evidence})
+                fetched.append(metric)
+                ids += [ev.evidence_id for ev in result.evidence]
+                outputs.append(wrap_untrusted(result))
+        return {"metrics": fetched, "ids": ids, "output": "\n".join(outputs)}
+
     def validate(s: WorkflowState) -> dict[str, Any]:
         action = s["action"]
         assert isinstance(action, FinalReportAction)
@@ -389,10 +439,18 @@ def build_graph(llm: LLM | None, trace: TraceWriter, *, reports_dir: Path | None
                     "validation_errors": result.errors}
         if s["model_turns"] >= s["max_model_turns"]:
             return stop(s, "budget_exceeded", "No model budget remains for report repair.")
-        return {"validation_errors": result.errors, "route": "repair"}
+        update: dict[str, Any] = {"validation_errors": result.errors, "route": "repair"}
+        budget = AGENT_BUDGETS.get(s["agent_version"])
+        if budget is not None and budget.auto_fetch_rule_out and s.get("auto_fetch") is None:
+            update["auto_fetch"] = fetch_rule_out_metrics(s, action.report, result.errors)
+        return update
 
     def repair(s: WorkflowState) -> dict[str, Any]:
-        s["messages"].append({"role": "user", "content": repair_message(s)})
+        content = repair_message(s)
+        fetched = s.get("auto_fetch") or {}
+        if fetched.get("ids"):
+            content = f"{fetched['output']}\n{content}\n{auto_fetch_note(fetched['metrics'], fetched['ids'])}"
+        s["messages"].append({"role": "user", "content": content})
         trace.event("repair", "requested", s)
         return {"repairs": 1, "route": "model"}
 
@@ -558,7 +616,7 @@ def investigate(incident_id: str, question: str, *, llm: LLM | None = None,
     state: WorkflowState = dict(run_id=run_id, incident_id=incident_id, question=question,
         window_start="", window_end="", messages=[], evidence_ledger={}, model_turns=0,
         tool_calls=0, draft=None, status="running", halt_reason=None, approval=None,
-        steps=[], action=None, route="model", model_retry=0, tool_retry=0, repairs=0,
+        steps=[], action=None, route="model", auto_fetch=None, model_retry=0, tool_retry=0, repairs=0,
         empty_replies=0, validation_errors=[], refusal=None,
         agent_version=budget.version if budget else str(agent_version), tools_closed=False,
         disabled_sources=disabled or [], review=review, draft_status=None, paused_at=None,

@@ -99,6 +99,15 @@ class VersionSelector(unittest.TestCase):
         js = (UI_DIR / "static" / "app.js").read_text(encoding="utf-8")
         self.assertIn('version: $("#agent-version").value', js)
 
+    def test_form_starts_with_the_generic_question(self) -> None:
+        self.assertEqual(server.DEFAULT_QUESTION, "What caused the incident?")
+        self.assertIn(server.DEFAULT_INCIDENT, [i["id"] for i in server.manifest_incidents()])
+        run, error = server.validate_run({"mode": ["offline"], "incident": [server.DEFAULT_INCIDENT],
+                                          "question": [server.DEFAULT_QUESTION]})
+        self.assertIsNone(error)
+        js = (UI_DIR / "static" / "app.js").read_text(encoding="utf-8")
+        self.assertIn('$("#question").value = c.default_question;', js)
+
 
 class GuardrailsJump(unittest.TestCase):
     def test_allowed_tools_is_a_jump_target(self) -> None:

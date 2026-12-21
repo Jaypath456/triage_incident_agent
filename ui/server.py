@@ -57,6 +57,9 @@ MODES = {"live": "real-provider", "offline": "offline-scripted"}
 # Agent versions a Live or Offline run may use (same names as `triage investigate --agent-version`).
 AGENT_VERSIONS = ("v1", "v2", "v3")
 DEFAULT_AGENT_VERSION = "v3"
+# Question the form starts with. The presets keep the questions of their suite cases.
+DEFAULT_QUESTION = "What caused the incident?"
+DEFAULT_INCIDENT = "INC-001"
 PRESETS = [
     {"id": "D06", "label": "D06 full", "incident": "INC-001", "question": "What caused the 503 errors?",
      "disable": []},
@@ -432,6 +435,7 @@ class Handler(BaseHTTPRequestHandler):
             elif url.path == "/api/config":
                 self._json({"project": "Incident Triage Agent",
                             "image": IMAGE, "incidents": manifest_incidents(), "presets": PRESETS,
+                            "default_incident": DEFAULT_INCIDENT, "default_question": DEFAULT_QUESTION,
                             "sources": SOURCES, "timeout_s": RUN_TIMEOUT_S,
                             "env_file_present": ENV_FILE.is_file(), "busy": RUN_LOCK.locked()})
             elif url.path == "/api/traces":

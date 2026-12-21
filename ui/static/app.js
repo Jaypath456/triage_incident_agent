@@ -939,7 +939,8 @@ function buildForm() {
     },
   }, src)));
   $("#question").addEventListener("input", () => { for (const p of document.querySelectorAll(".preset")) p.classList.remove("active"); });
-  applyPreset(c.presets[0]);
+  $("#incident").value = c.default_incident;
+  $("#question").value = c.default_question;
 }
 
 /* ------------------------------------------------------------------ evidence tab */

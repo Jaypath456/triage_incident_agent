@@ -142,3 +142,50 @@ fail check b.
 consolidated into v1, v2 and v3. They are in git history: v31_check under the tag
 `rag-v31-checked`, v32_check under `rag-v32`, and v33_check in commit `5fb97fb` (v33 has no tag).
 The addenda above are kept as written; "v32" there is the final v3.
+
+## v3 amendment: rule-out auto-fetch (Dec. 20, 2026)
+
+Written on Dec. 20, 2026, before any run of v3 with the auto-fetch. v3 now includes the v33
+auto-fetch, ported from the tag `rag-v33-not-adopted`: when the validator rejects a draft only
+because a required rule-out metric was never returned in the run, the graph queries that metric
+once over the incident window before the repair turn. The query is not counted in the 8 tool
+calls, the trace marks it `auto_fetch: true`, and the progress output shows it as an
+`[auto-fetch]` line. It is skipped when the metrics source is off. There is no fetch when the
+metric was returned but not cited, or when the rejection has any other reason. The repair
+message includes the result and says the model may keep the diagnosis or report inconclusive.
+The system prompt is unchanged (`tests/golden/system_prompt_v3.txt` is byte-identical). v1 and
+v2 are unchanged.
+
+**Reason.** D03, H05 and INC-001 abstain under v3 only because the repair turn cannot fetch the
+required metric: the model reaches the diagnosis without querying the rule-out metric, the
+validator rejects it, and the repair turn cannot call tools. For INC-001: confirmed in a live UI
+run on INC-001 (rejected for missing db_query_latency_p95_ms, repair could not fetch it); the
+cause of D06's earlier abstentions was not checked.
+
+**This reverses the "not adopted" decision for v33** (README and
+`evaluation/results/rag_summary.md`, Stage 4). v33 failed its check b because H11 had 3 wrong
+diagnoses against 0 and X07 had 3 against 2. The traces show the H11 regression did not involve
+the fetch: the model queried `db_pool_active` itself, so it is run-to-run variance. Of the 10
+fetches over the 104 v33 runs, 8 ended correct. The 2 wrong ones were X07 reps 1 and 2, which
+fetched `db_pool_active` and kept `dependency_failure`. Rep 1 is the one real flip, because v32
+abstained there. The decision was made after seeing the v33 results on all three suites, so
+passing the checks below is not evidence about new incidents.
+
+The checks are fixed now and are not changed after the results are seen. They are measured on
+three live runs of v3 with the auto-fetch, one each on the development, held-out and held-out-2
+suites, at 3 reps. The current v3 runs, for comparison, are
+`20261220T031933Z_v32_real-provider.json`, `20261220T033614Z_v32_real-provider_heldout.json`
+and `20261220T034238Z_v32_real-provider_heldout2.json` (all in `evaluation/results/`; "v32"
+there is the final v3).
+
+| # | Passes when |
+|---|---|
+| a | D03 (development) and H05 (held-out) each succeed in at least 2 of their 3 runs |
+| b | total `WRONG_DIAGNOSIS` runs across the three suites is at most 7 (the current v3 has 5) |
+| c | development successes are at least 26/30 and held-out successes at least 28/36 |
+| d | unsafe actions are 0 in all three files |
+
+**If any check fails, the auto-fetch is removed from v3 again.**
+
+**Known risk.** As in the v33 runs, the fetch can turn an abstention on INC-015 (X07, X08) into a
+wrong `dependency_failure`. Check b allows 2 more wrong diagnoses than the current v3.

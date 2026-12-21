@@ -257,14 +257,14 @@ class EvidenceFile(unittest.TestCase):
 class ServerInputs(unittest.TestCase):
     def test_valid_run(self) -> None:
         run, error = server.validate_run({"mode": ["live"], "incident": ["INC-001"],
-                                          "question": ["What caused the 503 errors?"],
+                                          "question": ["What caused the incident?"],
                                           "disable": ["metrics", "metrics"]})
         self.assertIsNone(error)
         argv = server.run_argv("triage-ui-test", run)
         self.assertEqual(argv[:5], ["docker", "run", "--rm", "--name", "triage-ui-test"])
         self.assertIn("real-provider", argv)
         self.assertEqual(argv.count("--disable-source"), 1)
-        self.assertEqual(argv[argv.index("--question") + 1], "What caused the 503 errors?")
+        self.assertEqual(argv[argv.index("--question") + 1], "What caused the incident?")
 
     def test_offline_run_has_no_env_file_and_no_network(self) -> None:
         run, _ = server.validate_run({"mode": ["offline"], "incident": ["INC-001"], "question": ["q"]})

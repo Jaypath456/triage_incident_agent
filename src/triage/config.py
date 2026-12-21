@@ -29,7 +29,9 @@ class AgentBudget(BaseModel):
     v3: the v2 limits, with runbooks ranked by fused lexical and embedding ranks, a search_logs
     tool (with a service filter), argument refusals that name the field and the tool's arguments,
     a prompt line asking for a runbook search before a diagnosis, and the rule for runbooks of
-    other families in the prompt and in the repair message after a bad family value.
+    other families in the prompt and in the repair message after a bad family value. If a report
+    is rejected only because a rule-out metric was never returned in the run, the graph fetches
+    that metric before the repair turn.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -43,6 +45,7 @@ class AgentBudget(BaseModel):
     detailed_argument_errors: bool = False
     runbook_before_diagnosis: bool = False
     reference_family_rule: bool = False
+    auto_fetch_rule_out: bool = False
 
     @property
     def tool_turns(self) -> int:
@@ -56,7 +59,7 @@ AGENT_BUDGETS = {
     "v3": AgentBudget(version="v3", max_model_turns=10, max_tool_calls=8, enforce_schedule=True,
                       retrieval="hybrid", tools=(*READ_TOOL_NAMES, "search_logs"),
                       detailed_argument_errors=True, runbook_before_diagnosis=True,
-                      reference_family_rule=True),
+                      reference_family_rule=True, auto_fetch_rule_out=True),
 }
 DEFAULT_AGENT_VERSION = "v3"
 AGENT_VERSION_VAR = "TRIAGE_AGENT_VERSION"
