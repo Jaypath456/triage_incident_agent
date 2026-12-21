@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Fill the embedding cache for every log line of every registered incident and every runbook
-section, so that retrieval only has to embed the query at call time.
+section, so that retrieval only has to embed the query at call time. The runbook sections agent
+version v4 extends with runbooks/distinguish_v4.json are embedded in their v4 form as well.
 
 Usage (from the repository root):
     python scripts/build_embeddings.py              # gateway model; needs the LLM settings
@@ -22,7 +23,7 @@ from triage import fixtures_store
 from triage.embeddings import (EmbeddingCache, EmbeddingUnavailable, GatewayEmbedder, HashEmbedder,
                                corpus_checksum, embed_cached, log_line_text, runbook_section_text)
 from triage.errors import ConfigError
-from triage.tools.runbooks import load_runbooks
+from triage.tools.runbooks import load_runbooks, load_runbooks_v4
 
 # Bulk requests get more time than the run-time query embedding, and smaller batches.
 DEFAULT_TIMEOUT_S = 60.0
@@ -47,7 +48,8 @@ def _positive(kind):
 
 
 def corpus() -> tuple[dict[str, int], list[str]]:
-    """(counts, texts): every log line of every incident, then every runbook section."""
+    """(counts, texts): every log line of every incident, every runbook section, then the v4 form
+    of each section that the v4 "Distinguish from" additions change."""
     texts: list[str] = []
     incidents = fixtures_store.load_manifest().incidents
     for entry in incidents:
@@ -57,8 +59,13 @@ def corpus() -> tuple[dict[str, int], list[str]]:
     books = load_runbooks()
     for book in books:
         texts.extend(runbook_section_text(book.title, name, body) for name, body in book.sections.items())
+    sections = len(texts) - log_lines
+    for old, new in zip(books, load_runbooks_v4(), strict=True):
+        texts.extend(runbook_section_text(new.title, name, body) for name, body in new.sections.items()
+                     if body != old.sections[name])
     counts = {"incidents": len(incidents), "log_lines": log_lines, "runbooks": len(books),
-              "runbook_sections": len(texts) - log_lines, "texts": len(texts), "distinct_texts": len(set(texts))}
+              "runbook_sections": sections, "v4_sections": len(texts) - log_lines - sections,
+              "texts": len(texts), "distinct_texts": len(set(texts))}
     return counts, texts
 
 
@@ -99,6 +106,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"cache: {where}")
     print(f"incidents: {counts['incidents']}  log lines: {counts['log_lines']}")
     print(f"runbooks: {counts['runbooks']}  sections: {counts['runbook_sections']}")
+    print(f"v4 extended sections: {counts['v4_sections']}")
     print(f"texts: {counts['texts']}  distinct: {counts['distinct_texts']}")
     print(f"cache hits: {hits}  embedded: {misses}  stored for model: {stored}")
     print(f"corpus sha256: {corpus_checksum(texts)}")

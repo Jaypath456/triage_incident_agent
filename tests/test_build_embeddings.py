@@ -11,7 +11,7 @@ import pytest
 from triage import fixtures_store
 from triage.embeddings import corpus_checksum, log_line_text, runbook_section_text
 from triage.paths import REPO_ROOT
-from triage.tools.runbooks import load_runbooks
+from triage.tools.runbooks import load_runbooks, load_runbooks_v4
 
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import build_embeddings  # noqa: E402
@@ -36,7 +36,11 @@ def expected_corpus() -> tuple[int, int, int, list[str]]:
     lines = len(texts)
     for book in load_runbooks():
         texts.extend(runbook_section_text(book.title, s, b) for s, b in book.sections.items())
-    return len(incidents), lines, len(texts) - lines, texts
+    sections = len(texts) - lines
+    # v4: the three extended "Distinguish from" sections, in their v4 form
+    for old, new in zip(load_runbooks(), load_runbooks_v4(), strict=True):
+        texts.extend(runbook_section_text(new.title, s, b) for s, b in new.sections.items() if b != old.sections[s])
+    return len(incidents), lines, sections, texts
 
 
 def test_dry_run_covers_every_log_line_and_runbook_section():

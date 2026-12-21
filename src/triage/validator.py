@@ -49,6 +49,14 @@ def _cited_metric_names(cited: list[Evidence]) -> set[str]:
     return names
 
 
+def _rule_out_error(family: str, metric: str, why: str) -> str:
+    return f"a {family} diagnosis must cite metric {metric} ({why}); query it and cite the returned ID"
+
+
+def _returned_metric_names(ledger: dict[str, Evidence]) -> set[str]:
+    return _cited_metric_names(list(ledger.values()))
+
+
 class ValidationResult(StrictModel):
     ok: bool
     errors: list[str]
@@ -113,8 +121,7 @@ def validate_report(report: DraftReport, state: RunState) -> ValidationResult:
         have = _cited_metric_names(cited)
         for metric, why in needed:
             if metric not in have:
-                errors.append(f"a {report.family} diagnosis must cite metric {metric} ({why}); "
-                              "query it and cite the returned ID")
+                errors.append(_rule_out_error(report.family, metric, why))
     elif report.family != "none":
         errors.append(f"status {report.status!r} must use family 'none'; only 'diagnosed' "
                       "reports name a family")
@@ -130,3 +137,21 @@ def validate_report(report: DraftReport, state: RunState) -> ValidationResult:
         errors.append(f"confidence must be <= {MAX_PARTIAL_CONFIDENCE} for status {report.status!r}")
 
     return ValidationResult(ok=not errors, errors=errors)
+
+
+def rule_out_gaps(report: DraftReport, state: RunState, result: ValidationResult) -> list[str]:
+    """v4 auto-fetch: the rule-out metrics to query for a rejected draft, or [] for no fetch.
+
+    Metrics are returned only when every error in `result` is a missing rule-out metric and none
+    of those metrics was returned by a query_metrics call in this run. A metric that was returned
+    but not cited, or any other error, means no fetch."""
+    if result.ok or report.status != "diagnosed":
+        return []
+    cited = {c.evidence_id for c in report.cited_evidence}
+    have = _cited_metric_names([ev for i, ev in state["evidence_ledger"].items() if i in cited])
+    missing = [(m, why) for m, why in RULE_OUT_METRICS.get(report.family, ()) if m not in have]
+    if not missing or set(result.errors) != {_rule_out_error(report.family, m, why) for m, why in missing}:
+        return []
+    if {m for m, _ in missing} & _returned_metric_names(state["evidence_ledger"]):
+        return []
+    return [m for m, _ in missing]

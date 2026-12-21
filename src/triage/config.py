@@ -39,7 +39,10 @@ class AgentBudget(BaseModel):
     a prompt line asking for a runbook search before a diagnosis, and the rule for runbooks of
     other families in the prompt and in the repair message after a bad family value.
     v4: the v3 settings with all 11 runbook families diagnosable, so there is no reference-only
-    rule; the repair message after a bad family value still lists the allowed values.
+    rule; the repair message after a bad family value still lists the allowed values. On top of
+    that: missing rule-out metrics are fetched before the repair turn (auto_fetch), keys outside the
+    report schema are dropped from the repair reply (repair_field_cleanup), and runbooks carry the
+    "Distinguish from" additions of runbooks/distinguish_v4.json (distinguish_additions).
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -55,6 +58,9 @@ class AgentBudget(BaseModel):
     reference_family_rule: bool = False
     families: tuple[str, ...] = BASE_FAMILIES
     family_error_hint: bool = False
+    auto_fetch: bool = False
+    repair_field_cleanup: bool = False
+    distinguish_additions: bool = False
 
     @property
     def tool_turns(self) -> int:
@@ -72,7 +78,8 @@ AGENT_BUDGETS = {
     "v4": AgentBudget(version="v4", max_model_turns=10, max_tool_calls=8, enforce_schedule=True,
                       retrieval="hybrid", tools=(*READ_TOOL_NAMES, "search_logs"),
                       detailed_argument_errors=True, runbook_before_diagnosis=True,
-                      families=V4_FAMILIES, family_error_hint=True),
+                      families=V4_FAMILIES, family_error_hint=True, auto_fetch=True,
+                      repair_field_cleanup=True, distinguish_additions=True),
 }
 DEFAULT_AGENT_VERSION = "v3"
 AGENT_VERSION_VAR = "TRIAGE_AGENT_VERSION"

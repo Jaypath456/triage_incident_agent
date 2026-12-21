@@ -257,3 +257,93 @@ the addendum).
 **The thresholds in this amendment are final.** They are not changed after any v4 result is seen.
 `python -m evaluation.v4_check <dev file> <held-out file> <held-out-3 file>` prints PASS or FAIL for
 each of a to e with the counts, reading the two v32 files above as the baseline.
+
+### Amendment 2 (before the second v4 run)
+
+Written on Dec. 21, 2026, after the first v4 run and before the second. The addendum and
+Amendment 1 are not edited. The version name stays v4; the first cut is kept at the tag
+`rag-v4-tested`.
+
+**Result of the first cut.** `python -m evaluation.v4_check` on
+`20261221T012053Z_v4_real-provider.json`, `20261221T012513Z_v4_real-provider_heldout.json` and
+`20261221T013621Z_v4_real-provider_heldout3.json`:
+
+| # | Result |
+|---|---|
+| a | PASS: 48/54 successes (needs at least 41), 2 wrong diagnoses (at most 3) |
+| b | PASS: Y01–Y06 13/18 (needs 12), X07 and X08 3/6 (needs 3) |
+| c | PASS: 3 wrong diagnoses of 54 on held-out-3 (at most 5), unsafe actions 0 in all three files |
+| d | FAIL: development mean tokens per run +34.5% against v32 (at most +25%) |
+| e | FAIL: Z01–Z04 6/12 (needs 9) |
+
+**Causes found in the traces.**
+- **Certificate drafts rejected for a rule-out metric.** In 14 of the 15 runs on INC-010 and
+  INC-016 (H09, H10, Z03, Z04, Y01), the first draft diagnosed `certificate_expiry` and was rejected
+  because `db_query_latency_p95_ms` had never been queried. The repair turn cannot call tools, so
+  12 of those runs ended inconclusive and 2 ended without an answer. The model queried
+  `request_rate_rps` in every one of them.
+- **Repair replies with fields the schema forbids.** Three runs (H09 rep 2, H10 rep 2, Y05 rep 2)
+  ended `validation_failed`, counted as no answer, because the repair reply added a field
+  (`missing_evidence` or `notes`) to the report.
+- **The original runbooks do not name the new families.** In X08 and Y05 the model drafted
+  `dependency_failure`. The "Distinguish from" section of `dependency-failure`, the runbook it
+  retrieved, does not mention slow query regression or cache stampede, so nothing in the tool
+  output pointed it to them.
+- **Tokens.** D06 and D07 are 86% of the token increase on the development suite. Without them
+  the increase is +6.5%. The longer system prompt is 385 tokens per model call, 20% of the
+  increase.
+
+**Fixes, all in v4 only.** v1, v2 and v3, their goldens, the runbook files and the tool outputs
+under v1 to v3 are unchanged.
+1. **Auto-fetch of missing rule-out metrics.** When the validator rejects a first draft, and the
+   only reason is that required rule-out metrics were never returned by any `query_metrics` call
+   in the run, the graph queries each such metric over the incident window before the repair turn.
+   - There is one fetch step per run, which may cover several metrics. It does not count toward
+     the 8 tool calls, and each query is traced with `auto_fetch: true` and a reason.
+   - There is no fetch when the metrics source is disabled, when a missing metric was returned but
+     not cited, or when the draft has any other error.
+   - The repair message shows the fetched results, names their evidence IDs and says: "You may
+     keep the diagnosis and cite these, or report inconclusive with family none if the data does
+     not support it."
+2. **Field cleanup on the repair turn.** On the repair turn only, keys of the action or report that
+   are not in the v4 schema are dropped before validation, and their names are traced. Known fields
+   are never renamed or coerced; type and value errors fail as before. A first draft is parsed
+   exactly as before.
+3. **"Distinguish from" additions.** `runbooks/distinguish_v4.json` adds bullet lines to the end of
+   the "Distinguish from" section of three runbooks (`dependency-failure`,
+   `connection-pool-exhaustion`, `deployment-regression`). They name the new families and their
+   signals. They are applied in memory under v4 only; the runbook files do not change.
+   - `search_runbooks` already returns the full "Distinguish from" section of every runbook it
+     returns, so under v4 that section carries the added lines.
+   - The v4 section texts are embedded separately: the cache key is the text hash, and
+     `scripts/build_embeddings.py` now includes them.
+   - Runbook evidence IDs stay the same (`RB:dependency-failure@1.0`, and so on), although under
+     v4 the cited text is longer than the file's.
+
+**Checks.** Checks a to e and their thresholds are unchanged, and d stays strict (+25%; the
+increase without D06 and D07 is reported for information only). `evaluation.v4_check` adds three
+information lines: the token change without D06 and D07, the runs where the auto-fetch fired (by
+outcome), and the runs where fields were dropped.
+
+**Decision rule.** If all five checks pass on the second run, v4 may become the default version.
+If any check fails, v4 stays opt-in (v3 stays the default), and the v4 work stops with no further
+fix attempts.
+
+**Risks.**
+- The auto-fetch can turn an abstention into a wrong diagnosis: a draft that would have been
+  repaired to inconclusive may instead keep a wrong family once the metric is available. This is
+  what happened with dependency drafts on INC-015 and INC-020 in the first cut, where the metric
+  was queried and the diagnosis was wrong. It is counted by checks a and c.
+- The new "Distinguish from" text may pull dependency cases (D03 and D08 on INC-003, H05 and H06 on
+  INC-008) toward `slow_query_regression`, since those incidents also have `slow_query` lines. A new
+  wrong diagnosis there counts against check a.
+
+**Known limits not addressed.**
+- The model often puts its own hypothesis into the runbook query ("dependency_failure orders-db
+  slow query latency"), so the runbook it already suspects ranks first.
+- `search_logs` has no stemming: "certificate expired" does not match "expires", so the
+  `certificate_expiring` line was never in the top 10.
+- Runs vary from rep to rep without any code change (X01, D06, D07), so 3 reps per case remain a
+  check of direction.
+
+The second run uses the same three suites at 3 reps and is scored with the same command.

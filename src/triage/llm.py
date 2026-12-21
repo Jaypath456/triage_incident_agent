@@ -19,7 +19,8 @@ from triage.config import (
 )
 from triage.errors import ConfigError, SchemaError, TransientLLMError
 from triage.fixtures_store import load_topology
-from triage.schemas import Family, FinalReportAction, ModelAction, ModelActionV4, ToolCallAction
+from triage.schemas import (DraftReportV4, Family, FinalReportAction, FinalReportActionV4, ModelAction,
+                            ModelActionV4, ToolCallAction)
 from triage.tools import tool_catalog
 from triage.tools.search_logs import CHANGE_QUERY, ERROR_QUERY
 from triage.validator import RULE_OUT_METRICS
@@ -185,6 +186,36 @@ def parse_action(raw: str, budget: AgentBudget | None = None) -> ToolCallAction 
         raise SchemaError(f"found {len(objects)} JSON objects; reply with exactly one JSON action")
     try:
         return _adapter(budget).validate_python(objects[0])
+    except ValidationError as exc:
+        msg = ('action must have "type": "tool_call" (with "tool" and "args") or "final_report" '
+               f'(with "report"): {_summarise(exc)}')
+        raise SchemaError(msg[:MAX_MESSAGE_CHARS * 2]) from None
+
+
+MAX_DROPPED_KEYS = 10
+MAX_DROPPED_KEY_CHARS = 40
+
+
+def drop_unknown_fields(action: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """v4 repair turn: a copy of a final_report object without the keys that are not in the v4
+    schema, and their names ("notes", "report.notes"). Known keys and their values are kept as they
+    are: nothing is renamed or coerced, so type and value errors still fail validation. Names are
+    clipped, since they come from model output."""
+    allowed_action = set(FinalReportActionV4.model_fields)
+    allowed_report = set(DraftReportV4.model_fields)
+    cleaned = {k: v for k, v in action.items() if k in allowed_action}
+    dropped = [k for k in action if k not in allowed_action]
+    report = action.get("report")
+    if isinstance(report, dict):
+        cleaned["report"] = {k: v for k, v in report.items() if k in allowed_report}
+        dropped += [f"report.{k}" for k in report if k not in allowed_report]
+    return cleaned, [name[:MAX_DROPPED_KEY_CHARS] for name in dropped[:MAX_DROPPED_KEYS]]
+
+
+def parse_action_object(action: dict[str, Any], budget: AgentBudget) -> ToolCallAction | FinalReportAction:
+    """Validate one already-extracted action object against the version's schema."""
+    try:
+        return _adapter(budget).validate_python(action)
     except ValidationError as exc:
         msg = ('action must have "type": "tool_call" (with "tool" and "args") or "final_report" '
                f'(with "report"): {_summarise(exc)}')

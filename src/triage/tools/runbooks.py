@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import re
 from collections import Counter
@@ -155,6 +156,51 @@ def load_runbooks() -> list[Runbook]:
         if dupes:
             raise RunbookError(f"duplicate runbook {field}: {dupes}")
     return sorted(books, key=lambda b: b.id)
+
+
+# --------------------------------------------------------------------------- #
+# v4: "Distinguish from" additions                                            #
+# --------------------------------------------------------------------------- #
+# Bullet lines that agent version v4 appends, in memory, to the end of a runbook's "Distinguish
+# from" section, so the original runbooks name the families v4 can diagnose. The runbook files and
+# their evidence IDs do not change, and no other version sees the lines.
+V4_ADDITIONS_FILE = "distinguish_v4.json"
+ADDITIONS_SECTION = "Distinguish from"
+
+
+def load_additions(name: str = V4_ADDITIONS_FILE) -> dict[str, tuple[str, ...]]:
+    """Runbook id -> lines to append, from a JSON file in the runbooks folder."""
+    path = safe_join(Path(RUNBOOKS_DIR), name)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise RunbookError(f"malformed runbook additions {name}: {exc}") from exc
+    if not isinstance(data, dict) or not all(
+            isinstance(lines, list) and lines and all(isinstance(t, str) and t.strip() for t in lines)
+            for lines in data.values()):
+        raise RunbookError(f"malformed runbook additions {name}: expected {{runbook id: [non-empty lines]}}")
+    return {book_id: tuple(lines) for book_id, lines in data.items()}
+
+
+def with_additions(books: list[Runbook], additions: dict[str, tuple[str, ...]]) -> list[Runbook]:
+    """Copies of `books` with each listed runbook's lines appended to its "Distinguish from"
+    section as bullets. Runbooks not listed are returned as they are."""
+    unknown = sorted(set(additions) - {b.id for b in books})
+    if unknown:
+        raise RunbookError(f"runbook additions name unknown runbook(s): {unknown}")
+    out = []
+    for book in books:
+        lines = additions.get(book.id)
+        if lines:
+            body = book.sections[ADDITIONS_SECTION] + "\n" + "\n".join(f"- {line}" for line in lines)
+            book = book.model_copy(update={"sections": {**book.sections, ADDITIONS_SECTION: body}})
+        out.append(book)
+    return out
+
+
+def load_runbooks_v4() -> list[Runbook]:
+    """The runbooks as agent version v4 sees them: with the "Distinguish from" additions."""
+    return with_additions(load_runbooks(), load_additions())
 
 
 # --------------------------------------------------------------------------- #
@@ -339,7 +385,20 @@ def search_runbooks_hybrid(semantic: Semantic, /, query: str | None = None, top_
     args = _parse_args(query, top_k, extra)
     if isinstance(args, ToolResult):
         return args
-    books = load_runbooks()
+    return _search_hybrid(semantic, load_runbooks(), args)
+
+
+def search_runbooks_hybrid_v4(semantic: Semantic, /, query: str | None = None, top_k: int = 2,
+                              **extra: Any) -> ToolResult:
+    """v4: search_runbooks_hybrid over the runbooks with the "Distinguish from" additions. The
+    output has the same fields; the "distinguish_from" field carries the extended section."""
+    args = _parse_args(query, top_k, extra)
+    if isinstance(args, ToolResult):
+        return args
+    return _search_hybrid(semantic, load_runbooks_v4(), args)
+
+
+def _search_hybrid(semantic: Semantic, books: list[Runbook], args: SearchRunbooksArgs) -> ToolResult:
     if semantic.embedder is not None and semantic.cache is not None:
         try:
             vectors = section_vectors(books, semantic.embedder, semantic.cache)

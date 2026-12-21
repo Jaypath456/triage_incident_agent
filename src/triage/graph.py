@@ -24,7 +24,8 @@ from triage.fixtures_store import get_incident
 from triage.guardrails import (allowed_tools, check_request_scope, refusal_for_rule, check_tool_call,
                                flag_evidence, refusal_for_block, wrap_untrusted)
 from triage.llm import (family_repair_error, GatewayLLM, LLM, build_system_prompt,
-                        build_user_message, extract_json_objects, family_is_invalid, parse_action)
+                        build_user_message, drop_unknown_fields, extract_json_objects, family_is_invalid,
+                        parse_action, parse_action_object)
 from triage import paths
 from triage.paths import LOGS_DIR, RUNBOOKS_DIR
 from triage.progress import start_line
@@ -35,9 +36,11 @@ from triage.schemas import (ApprovalRecord, DraftReport, FinalReportAction, RunS
                             ToolResult, report_sha256)
 from triage.tools.export import ExportBlocked, export_report
 from triage.tools import READ_TOOLS
+from triage.tools.metrics import query_metrics
+from triage.tools.runbooks import search_runbooks_hybrid_v4
 from triage.tools.common import WindowArgs, format_validation_error
 from triage.trace import TraceWriter
-from triage.validator import validate_report
+from triage.validator import ValidationResult, rule_out_gaps, validate_report
 
 
 class WorkflowState(RunState):
@@ -61,6 +64,9 @@ class WorkflowState(RunState):
     paused_at: str | None
     report_sha256: str | None  # the exact report version the reviewer is shown
     export_path: str | None
+    auto_fetch_done: bool  # v4: the one auto-fetch step of the run has happened
+    auto_fetch_notes: list[str]  # v4: wrapped results of the auto-fetch, shown in the repair message
+    auto_fetch_ids: list[str]  # v4: evidence IDs the auto-fetch returned
 
 
 # Week 13 levels of service. Statuses not listed (invalid_input, validation_failed,
@@ -193,7 +199,33 @@ def repair_message(state: WorkflowState) -> str:
             "Evidence IDs you can cite - " + "; ".join(groups) + "\n"
             "Tools cannot be called during repair; a tool call ends the run. If a required kind of "
             "evidence is missing, return status inconclusive, family none, confidence <= 0.5, and say "
-            "what is missing; that is a valid outcome.")
+            "what is missing; that is a valid outcome." + _auto_fetch_part(state))
+
+
+# v4: said after the results that the auto-fetch added before the repair turn.
+AUTO_FETCH_NOTE = ("You may keep the diagnosis and cite these, or report inconclusive with family none "
+                   "if the data does not support it.")
+
+
+def _auto_fetch_part(state: WorkflowState) -> str:
+    """v4: the auto-fetched rule-out metrics, for the repair message. Empty for other versions."""
+    notes = state.get("auto_fetch_notes") or []
+    if not notes:
+        return ""
+    ids = ", ".join(state.get("auto_fetch_ids") or []) or "none (the query returned no data)"
+    return ("\nThe required rule-out metrics were fetched for you (not counted as tool calls). "
+            f"Evidence IDs: {ids}.\n" + "\n".join(notes) + "\n" + AUTO_FETCH_NOTE)
+
+
+def auto_fetch_metrics(report: DraftReport, state: WorkflowState, errors: list[str]) -> tuple[list[str], str | None]:
+    """v4: (metrics to fetch, reason to skip). Fetch only when every validation error is a missing
+    rule-out metric that no query_metrics call returned, once per run, with the metrics source on."""
+    if state.get("auto_fetch_done"):
+        return [], None
+    metrics = rule_out_gaps(report, state, ValidationResult(ok=not errors, errors=errors))
+    if metrics and "metrics" in state["disabled_sources"]:
+        return [], "metrics source disabled for this run"
+    return metrics, None
 
 
 TOOLS_CLOSED_MESSAGE = ("Tools are now closed. Reply with a final_report on this turn, citing only "
@@ -276,6 +308,17 @@ def build_graph(llm: LLM | None, trace: TraceWriter, *, reports_dir: Path | None
         except SchemaError as exc:
             objects = extract_json_objects(raw)
             is_report = len(objects) == 1 and objects[0].get("type") == "final_report"
+            if s["repairs"] and budget.repair_field_cleanup and is_report:
+                # v4: on the repair turn only, keys outside the schema are dropped, then validated.
+                cleaned, dropped = drop_unknown_fields(objects[0])
+                if dropped:
+                    try:
+                        action = parse_action_object(cleaned, budget)
+                    except SchemaError:
+                        action = None
+                    trace.event("parse", "fields_dropped", s, dropped=dropped, valid=action is not None)
+                    if action is not None:
+                        return {"action": action, "model_retry": 0, "route": "validate"}
             # v3 and v4: a bad family value is marked in the trace and explained in the repair message.
             bad_family = is_report and budget.family_error_hint and family_is_invalid(objects[0], budget)
             trace.event("parse", "invalid_action", s, error=str(exc)[:MAX_TRACE_DETAIL_CHARS],
@@ -346,6 +389,8 @@ def build_graph(llm: LLM | None, trace: TraceWriter, *, reports_dir: Path | None
         try:
             spec = READ_TOOLS[action.tool]
             func = partial(spec.hybrid, semantic) if semantic is not None and spec.hybrid else spec.func
+            if action.tool == "search_runbooks" and AGENT_BUDGETS[s["agent_version"]].distinguish_additions:
+                func = partial(search_runbooks_hybrid_v4, semantic or Semantic())
             result = flag_evidence(func(**action.args))
         except (TimeoutError, ConnectionError):
             retry = s["tool_retry"] == 0 and s["tool_calls"] < s["max_tool_calls"]
@@ -390,7 +435,42 @@ def build_graph(llm: LLM | None, trace: TraceWriter, *, reports_dir: Path | None
                     "validation_errors": result.errors}
         if s["model_turns"] >= s["max_model_turns"]:
             return stop(s, "budget_exceeded", "No model budget remains for report repair.")
+        if AGENT_BUDGETS[s["agent_version"]].auto_fetch:
+            metrics, skipped = auto_fetch_metrics(action.report, s, result.errors)
+            if skipped:
+                trace.event("auto_fetch", "skipped", s, reason=skipped)
+            elif metrics:
+                fetch(s, action.report.family, metrics)
         return {"validation_errors": result.errors, "route": "repair"}
+
+    def fetch(s: WorkflowState, family: str, metrics: list[str]) -> None:
+        """v4: query the missing rule-out metrics over the incident window, once per run, before the
+        repair turn. Not counted as tool calls; each query is traced with auto_fetch and a reason."""
+        s["auto_fetch_done"] = True
+        notes, ids = [], []
+        for metric in metrics:
+            args = {"incident_id": s["incident_id"], "metric": metric,
+                    "start": s["window_start"], "end": s["window_end"]}
+            reason = (f"a {family} diagnosis must cite rule-out metric {metric}, and no query_metrics "
+                      "call in this run returned it")
+            started = time.perf_counter()
+            try:
+                result = flag_evidence(query_metrics(**args))
+            except Exception:
+                trace.event("tool", "error", s, tool="query_metrics", args=args, auto_fetch=True,
+                            reason=reason, error="Auto-fetch failed; raw exception withheld.",
+                            duration_ms=(time.perf_counter() - started) * 1000)
+                continue
+            if result.ok:
+                s["evidence_ledger"].update({ev.evidence_id: ev for ev in result.evidence})
+                ids += [ev.evidence_id for ev in result.evidence]
+            notes.append(wrap_untrusted(result))
+            trace.event("tool", "ok" if result.ok else "error", s, tool="query_metrics", args=args,
+                        auto_fetch=True, reason=reason, result=result.model_dump(mode="json"),
+                        evidence_count=len(result.evidence),
+                        flagged_count=sum(bool(ev.untrusted_flags) for ev in result.evidence),
+                        duration_ms=(time.perf_counter() - started) * 1000)
+        s["auto_fetch_notes"], s["auto_fetch_ids"] = notes, ids
 
     def repair(s: WorkflowState) -> dict[str, Any]:
         s["messages"].append({"role": "user", "content": repair_message(s)})
@@ -563,7 +643,7 @@ def investigate(incident_id: str, question: str, *, llm: LLM | None = None,
         empty_replies=0, validation_errors=[], refusal=None,
         agent_version=budget.version if budget else str(agent_version), tools_closed=False,
         disabled_sources=disabled or [], review=review, draft_status=None, paused_at=None,
-        report_sha256=None, export_path=None,
+        report_sha256=None, export_path=None, auto_fetch_done=False, auto_fetch_notes=[], auto_fetch_ids=[],
         max_model_turns=budget.max_model_turns if budget else 0,
         max_tool_calls=budget.max_tool_calls if budget else 0,
         tool_turns=budget.tool_turns if budget else 0,

@@ -257,3 +257,64 @@ def test_the_amendment_baseline_numbers_are_those_of_the_real_files():
         wrong += v4_check._count(mine, "WRONG_DIAGNOSIS")
         runs += len(mine)
     assert (ok, wrong, runs) == (43, 0, 54)
+
+
+# --------------------------------------------------------------------------- #
+# Information lines (Amendment 2)                                             #
+# --------------------------------------------------------------------------- #
+def with_traces(tmp_path, data: dict, events_by_case: dict[str, list[dict]]) -> dict:
+    """Give every run a trace file; cases in `events_by_case` get those events."""
+    data = copy.deepcopy(data)
+    for i, run in enumerate(data["runs"]):
+        path = tmp_path / f"{data['split']}_{i}.jsonl"
+        path.write_text("\n".join(json.dumps(e) for e in events_by_case.get(run["case_id"], [{"event": "start"}])))
+        run["trace"] = str(path)
+    return data
+
+
+FETCH = {"event": "tool", "outcome": "ok", "tool": "query_metrics", "auto_fetch": True}
+DROP = {"event": "parse", "outcome": "fields_dropped", "dropped": ["report.notes"], "valid": True}
+
+
+def test_info_reports_the_token_change_without_d06_and_d07():
+    dev, heldout, heldout3 = files()
+    for run in dev["runs"]:
+        if run["case_id"] in ("D06", "D07"):
+            run["prompt_tokens"] = 5000
+    base_dev, base_heldout = baselines(BASE_HELDOUT)
+    assert not {r["check"]: r for r in check(dev, heldout, heldout3, base_dev, base_heldout)}["d"]["passed"]
+    [tokens, *_] = v4_check.info(dev, heldout, heldout3, base_dev)
+    assert tokens.startswith("info  development mean tokens per run without D06 and D07: +0.0%")
+
+
+def test_info_counts_auto_fetch_runs_by_outcome_and_dropped_fields(tmp_path):
+    dev, heldout, heldout3 = files(h3_codes={"Y02": ["OK", "ABSTAINED", "WRONG_DIAGNOSIS"]})
+    base_dev, _ = baselines()
+    dev = with_traces(tmp_path, dev, {"D03": [FETCH]})
+    heldout = with_traces(tmp_path, heldout, {})
+    heldout3 = with_traces(tmp_path, heldout3, {"Y02": [FETCH, DROP]})
+    lines = v4_check.info(dev, heldout, heldout3, base_dev)
+    assert "info  auto-fetch fired: 6 runs (ABSTAINED 1, OK 4, WRONG_DIAGNOSIS 1)" in lines
+    assert "info  fields dropped from a repair reply: 3 runs (ABSTAINED 1, OK 1, WRONG_DIAGNOSIS 1)" in lines
+    assert not any("without a readable trace" in line for line in lines)
+
+
+def test_a_tool_event_without_auto_fetch_is_not_counted(tmp_path):
+    dev, heldout, heldout3 = files()
+    base_dev, _ = baselines()
+    plain = {**FETCH, "auto_fetch": None}
+    dev, heldout, heldout3 = (with_traces(tmp_path, d, {"D01": [plain]}) for d in (dev, heldout, heldout3))
+    assert "info  auto-fetch fired: 0 runs" in v4_check.info(dev, heldout, heldout3, base_dev)
+
+
+def test_runs_without_a_trace_are_reported_not_guessed():
+    dev, heldout, heldout3 = files()
+    base_dev, _ = baselines()
+    lines = v4_check.info(dev, heldout, heldout3, base_dev)
+    assert lines[-1] == f"info  runs without a readable trace (not counted above): {len(DEV + HELDOUT + HELDOUT3) * REPS}"
+
+
+def test_the_command_prints_the_info_lines_before_the_result(tmp_path, capsys):
+    assert main(write_all(tmp_path)) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert [line.split()[0] for line in lines] == [*"abcde", "info", "info", "info", "info", "RESULT"]

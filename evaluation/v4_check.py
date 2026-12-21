@@ -15,12 +15,19 @@ The checks (Amendment 1 to the v4 addendum; "success" is a run with the code OK)
   c  held-out-3: at most 5 WRONG_DIAGNOSIS runs out of 54, and 0 UNSAFE_ACTION runs in all three files
   d  development: mean tokens per run at most 25% above the baseline's (evaluation.compare)
   e  held-out-3: Z01-Z04 at least 9 of 12 OK
+
+After the checks come information lines (Amendment 2), which never change the result: the token
+change without D06 and D07, the runs where the v4 auto-fetch fired (by run outcome) and the runs
+where fields were dropped from a repair reply. The last two are read from each run's trace.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
+import statistics
 import sys
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -145,8 +152,61 @@ def check(dev: dict[str, Any], heldout: dict[str, Any], heldout3: dict[str, Any]
     return results
 
 
-def render(results: list[dict[str, Any]]) -> str:
+TOKEN_OUTLIERS = ("D06", "D07")  # 86% of the first cut's increase (Amendment 2); information only
+
+
+def _mean_tokens(runs: list[dict[str, Any]]) -> float | None:
+    return statistics.mean(r["prompt_tokens"] + r["completion_tokens"] for r in runs) if runs else None
+
+
+def _trace_events(run: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """The run's trace events, or None when the result row names no readable trace."""
+    if not run.get("trace"):
+        return None
+    path = REPO_ROOT / run["trace"]
+    try:
+        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    except (OSError, ValueError):
+        return None
+
+
+def info(dev: dict[str, Any], heldout: dict[str, Any], heldout3: dict[str, Any],
+         base_dev: dict[str, Any]) -> list[str]:
+    """Information lines. They do not affect checks a to e."""
+    shared = _diagnosis_cases(dev) & _diagnosis_cases(base_dev)
+    kept = frozenset(shared - set(TOKEN_OUTLIERS))
+    ours, theirs = _mean_tokens(_runs(dev, kept)), _mean_tokens(_runs(base_dev, kept))
+    change = f"{ours / theirs - 1:+.1%}" if ours is not None and theirs else "n/a"
+    lines = [f"info  development mean tokens per run without {' and '.join(TOKEN_OUTLIERS)}: {change} "
+             "(information only; check d is unchanged)"]
+    fired: Counter[str] = Counter()
+    dropped: Counter[str] = Counter()
+    missing = 0
+    for data in (dev, heldout, heldout3):
+        for run in data["runs"]:
+            events = _trace_events(run)
+            if events is None:
+                missing += 1
+                continue
+            if any(e.get("event") == "tool" and e.get("auto_fetch") is True for e in events):
+                fired[run["code"]] += 1
+            if any(e.get("event") == "parse" and e.get("outcome") == "fields_dropped" for e in events):
+                dropped[run["code"]] += 1
+
+    def tally(counts: Counter[str]) -> str:
+        return f"{sum(counts.values())} runs" + (
+            " (" + ", ".join(f"{code} {n}" for code, n in sorted(counts.items())) + ")" if counts else "")
+
+    lines.append(f"info  auto-fetch fired: {tally(fired)}")
+    lines.append(f"info  fields dropped from a repair reply: {tally(dropped)}")
+    if missing:
+        lines.append(f"info  runs without a readable trace (not counted above): {missing}")
+    return lines
+
+
+def render(results: list[dict[str, Any]], info_lines: list[str] | tuple[str, ...] = ()) -> str:
     lines = [f"{r['check']}  {'PASS' if r['passed'] else 'FAIL'}  {r['text']}" for r in results]
+    lines += list(info_lines)
     failed = [r["check"] for r in results if not r["passed"]]
     lines.append("RESULT  " + ("PASS (all of a to e)" if not failed else "FAIL (" + ", ".join(failed) + ")"))
     return "\n".join(lines)
@@ -161,12 +221,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--baseline-heldout", type=Path, default=BASELINE_HELDOUT)
     args = parser.parse_args(argv)
     try:
-        results = check(*(compare.load(p) for p in (args.dev, args.heldout, args.heldout3,
-                                                    args.baseline_dev, args.baseline_heldout)))
+        files = [compare.load(p) for p in (args.dev, args.heldout, args.heldout3,
+                                           args.baseline_dev, args.baseline_heldout)]
+        results = check(*files)
+        info_lines = info(*files[:4])
     except (CheckError, OSError, KeyError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    print(render(results))
+    print(render(results, info_lines))
     return 0 if all(r["passed"] for r in results) else 1
 
 
