@@ -255,7 +255,7 @@ results measure performance on familiar cases. The held-out set evaluates new in
 **Which code produced which result.** The development baseline (Dec. 2) was produced before
 the human review gate and the meaning step of the scope check existed. Neither changes it: the
 harness runs with review off because it scores the draft itself, and the meaning step decides
-none of the 18 suite questions differently (README, "Refusals and levels of service"). The
+none of the 18 suite questions differently (`evaluation/results/scope_20261212T012508Z_test.json`, `suite_changes`). The
 held-out run (Dec. 12) used the final code. Commands:
 `python -m evaluation.harness --version v2 --reps 3 [--heldout]`. The harness assigns each run
 a failure code and computes Wilson intervals (`evaluation/harness.py`).
@@ -327,7 +327,7 @@ earlier 5-run rerun; D09 with a symptom: 2/3) the likely mechanism is retrieval 
 default log query returns the oldest 20 of the incident's 449 events
 (`default=20` in `src/triage/tools/logs.py`; 449 lines in `fixtures/incidents/INC-004/logs.jsonl`),
 and the deploy event and error burst come later. When we inspected the unsuccessful
-development runs (README, "Known limitations"), the model had checked only database metrics
+development runs (noted in the README at the time), the model had checked only database metrics
 and abstained. The committed results record the outcomes, not the tool calls, so this
 mechanism is our reading of uncommitted traces, not a measured result. (b) **Generic questions** ("What caused the incident?"): 8/12 on held-out
 diagnosable incidents vs. 10/12 when the question names a symptom. (c) **Confident wrong

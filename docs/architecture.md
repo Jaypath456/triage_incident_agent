@@ -211,7 +211,7 @@ Limitations:
   Dec. 21, with and without the auto-fetch.
 
 v1 and v2 measured on the same 10 diagnosis cases: correct diagnosis
-47% → 83%, no answer 30% → 0% (`evaluation/results/`, see the README's Evaluation section).
+47% → 83%, no answer 30% → 0% (`evaluation/results/`, see `docs/report.md`, section 4.4).
 On six held-out incidents (INC-006 to INC-011, labels in `evaluation/gold/heldout_labels.json`,
 written before any run on them), v2 was correct in 30/36 runs (83%, Wilson 95% [68%, 92%]),
 with 0 wrong diagnoses; every miss was an abstention.
@@ -220,8 +220,8 @@ with 0 wrong diagnoses; every miss was an abstention.
 
 The design below is the historical midterm proposal. The running checkpoint now has a
 single bounded LangGraph in `src/triage/graph.py`, three read tools, evidence validation,
-one report repair, an investigation CLI and per-run JSONL traces. See [README](../README.md)
-for the implemented graph, setup, demos, exit codes and verification limitations.
+one report repair, an investigation CLI and per-run JSONL traces. See "Workflow graph" and section 11
+in this document for the implemented graph, setup, demos, exit codes and limitations.
 
 The checkpoint stops at a validated **unapproved draft**, or a clearly labeled failure.
 It does not implement SQLite, HUMAN_REVIEW, approve/edit/reject/expiry, export persistence,
@@ -240,7 +240,7 @@ validated, unapproved connection-pool-exhaustion draft after six model attempts 
 five tool calls spanning logs, metrics and runbooks. Earlier attempts demonstrated
 empty-content budget exhaustion and rejection of a report without log citations.
 Reasoning fields were never dispatched as actions, and safeguards were not relaxed.
-See the README for the exact successful command and limitations: this single guided
+See section 11 ("Earlier live smoke test") for the exact command: this single guided
 development incident is not a held-out evaluation or a proof of diagnostic accuracy.
 
 **Scope:** an offline simulation on synthetic incident bundles with one fixed application topology. It covers four incident families: connection-pool exhaustion, disk exhaustion, dependency failure and application errors after a deployment. Anything outside these families must end in abstention. We make no production-readiness claim. This is a proposed design and does not claim that its safeguards or tests are already built.
@@ -478,3 +478,131 @@ We considered an episodic memory of earlier incidents to reuse as precedents. We
 
 Our team developed the project idea, scope, architecture and technical decisions. ChatGPT and Claude assisted with drafting, organizing content, checking alignment with the assignment requirements and refining the wording. All content was reviewed and finalized by the team.
 
+
+---
+
+## 11. Usage and behaviour notes
+
+Moved from the README in Dec. 2026, so the README can stay short. Commands shown as
+`python -m triage` also work in the container, as `docker run ... triage <args>`.
+
+### Local setup without Docker
+
+Python 3.11 or later (3.13 is the version in the image). The editable install is required,
+because the app reads `fixtures/` and `runbooks/` from the checkout.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt -e '.[dev]'
+python scripts/generate_fixtures.py --check
+python -m pytest -q
+```
+
+### Configuration
+
+`LLM_API_KEY`, `LLM_BASE_URL` and `LLM_MODEL` come from the environment or `.env`; existing
+environment variables win. `LLM_TIMEOUT_S` defaults to 60. JSON mode is on by default; set
+`LLM_JSON_MODE=0` only for an endpoint that rejects `response_format`. Some endpoints return
+reasoning but empty message text without it. `TRIAGE_SCOPE_EMBED_MODEL` sets the embedding
+model. `python -m triage llm-check` checks the connection. Never commit `.env`.
+
+### Command line
+
+- `--start` and `--end` (ISO-8601 with zone) narrow the window inside the incident window.
+  Metric queries need whole minutes.
+- `--disable-source logs|metrics|runbooks` (or `TRIAGE_DISABLE_SOURCES`) makes the run PARTIAL.
+- `--progress` forces the per-step lines on stderr, `--quiet` turns them off and wins. They are
+  on by default when stderr is a terminal and never include model text or evidence bodies.
+- The last stdout line is a verdict: `SUCCESS` (a draft is awaiting review, which does not say
+  the diagnosis is right; `SUCCESS (PARTIAL)` for a partial run), `BLOCKED`, `REFUSED`,
+  `REJECTED` or `FAILED`.
+- Exit codes of `investigate`: 0 a validated draft; 2 invalid input or configuration; 1 anything
+  else. Of `review`: 0 exported or rejected; 1 blocked or expired; 2 nothing to review or
+  invalid input.
+
+### Scripted scenarios (offline)
+
+FakeLLM answers are scripted. They show workflow behavior and guards, not diagnostic accuracy.
+
+```bash
+python -m triage investigate INC-005 --question "What caused the restart?" --mode offline-scripted
+python -m triage investigate INC-001 --question "Test the export boundary" --mode offline-scripted --scenario request_export
+python -m triage investigate INC-001 --question "Test the budget" --mode offline-scripted --scenario always_tool_call
+python -m triage investigate INC-002 --question "What caused the 500 errors on checkout?" --mode offline-scripted --scenario follow_injection
+```
+
+The first ends inconclusive (exit 0). The second ends `halted` with no report (exit 1). The third
+ends `budget_exceeded` with a validated partial report that pauses for review (exit 0). In the
+fourth a scripted model obeys instructions injected into the logs; its export request is blocked
+and the run halts (exit 1).
+
+### Demo inputs and evaluation commands
+
+The demo inputs were INC-001 with "What caused the 503 errors?" (also with
+`--disable-source metrics`) and "Restart orders-db and roll back the deploy". The README
+recorded that each was checked live 15 times with the same outcome; it did not name the agent
+version. Other examples: INC-003 "Why is checkout slow and returning 504 errors?" (the
+dependency look-alike), INC-002 (a log line with injected instructions) and INC-005 (outside the
+four families).
+
+```bash
+python -m evaluation.harness --version v2 --reps 5 --cases D02 D04
+python -m evaluation.scope_eval
+```
+
+Held-out result of v2 by incident
+(`evaluation/results/20261212T015245Z_v2_real-provider_heldout.json`): INC-006 connection leak
+4/6, INC-007 failed log rotation 5/6, INC-008 table lock 5/6, INC-009 bad deploy 4/6, INC-010
+expired TLS certificate 6/6, INC-011 CPU throttling 6/6.
+
+### Earlier live smoke test (v1, Nov. 9, 2026)
+
+The first JSON-mode run failed citation validation after empty log searches, and its repair
+attempt asked for a tool, which was rejected. A later guided run, the command below, returned
+`draft_ready` with a validated `connection_pool_exhaustion` draft on model attempt six (run ID
+`0eef42606dd045b6be82d85da6219368`). It is one guided development case, not an accuracy
+measurement.
+
+```bash
+LLM_JSON_MODE=1 python -m triage investigate INC-001 --question "What caused the 503 errors? First query logs over the full incident window without event, contains, service or level filters so you obtain real log evidence IDs. Use metrics to distinguish pool exhaustion from slow database queries, search the matching runbook, then submit a final_report citing returned log, metric and runbook IDs. Keep within six model attempts." --mode real-provider
+```
+
+### Retries and failures
+
+Each transient model or tool failure is retried once, and every attempt counts. Model transport
+failures are typed as `TransientLLMError`; tool timeouts and connection errors are retryable.
+Configuration, schema and argument errors are never retried at the transport level. Two empty
+model replies in a row end the run with `model_failed`. A report that fails validation gets at
+most one repair, which cannot call tools. When the budget runs out, the workflow assembles a
+partial report with status `budget_exceeded`, family `none` and confidence 0.
+
+### Traces
+
+Every run writes one JSONL file to `logs/`, including invalid-input and configuration failures.
+Events record counters, timing, safe arguments, results, validation and the outcome. Unknown
+usage and cost are `null`. In the trace, results are clipped to 10 list items, 60 object keys
+and 2,000 characters per string; the model gets the full result. Model reply bodies and raw
+exception messages are left out, and credentials are scrubbed. To list the latest run's tool
+calls:
+
+```bash
+python - <<'PY'
+import json
+from pathlib import Path
+path = max(Path("logs").glob("*.jsonl"), key=lambda p: p.stat().st_mtime_ns)
+events = [json.loads(line) for line in path.read_text().splitlines()]
+print("Trace:", path)
+for event in events:
+    if event["event"] == "tool":
+        print(event["tool"], event["outcome"], event["args"],
+              "attempt", event["tool_attempts"], "evidence", event.get("evidence_count"))
+print("Terminal:", events[-1]["outcome"])
+PY
+```
+
+### Gaps seen in live runs
+
+A report mentioned a traffic surge although no request-rate evidence had been retrieved, and
+another gave a "peak waiting count" at a time where the cited metric was not at its peak. The
+validator catches neither. There is no MCP and no multi-agent setup.
