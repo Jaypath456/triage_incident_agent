@@ -5,7 +5,6 @@
 .env~
 *~
 \#*#
-CLAUDE.md
 
 # Virtual environments
 .venv/
