@@ -15,7 +15,7 @@ from triage.config import AGENT_BUDGETS, MAX_TOOL_CALLS, READ_TOOL_NAMES
 from triage.fixtures_store import get_incident
 from triage.schemas import (DegradedToolResult, Evidence, RunState, StrictModel, ToolCallAction,
                             ToolResult)
-from triage.tools import READ_TOOLS, versioned_spec
+from triage.tools import READ_TOOLS
 from triage.tools.common import (accepted_arguments, describe_argument_errors,
                                  format_validation_error, name_arguments, outside_window)
 
@@ -72,7 +72,7 @@ def check_tool_call(action: ToolCallAction, state: RunState) -> GuardDecision:
     Order: allowlist (halt), incident scope (halt), budget, argument schema, allow.
     The allowlist is the run's agent version's `tools`; a state without a version gets the
     v1/v2 tools. Reasons never contain raw argument values or tool names chosen by the model.
-    Under v31 an argument refusal also names the offending argument (the model's own name for
+    Under v3 an argument refusal also names the offending argument (the model's own name for
     an unexpected one, only if it is a short identifier) and lists the tool's arguments.
     """
     spec = READ_TOOLS.get(action.tool)
@@ -89,7 +89,6 @@ def check_tool_call(action: ToolCallAction, state: RunState) -> GuardDecision:
 
     budget = AGENT_BUDGETS.get(state.get("agent_version"))
     detailed = budget is not None and budget.detailed_argument_errors
-    spec = versioned_spec(action.tool, spec, budget is not None and budget.search_logs_service)
     entry = get_incident(state["incident_id"])
     try:
         args = spec.args_model.model_validate(action.args, context={"entry": entry})

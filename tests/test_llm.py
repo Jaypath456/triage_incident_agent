@@ -19,7 +19,8 @@ from triage import cli
 from triage.config import AGENT_BUDGETS, MAX_MODEL_TURNS, MAX_TOOL_CALLS, Settings, require_llm_settings
 from triage.errors import ConfigError, SchemaError, TransientLLMError
 from triage.fake_llm import FakeLLM
-from triage.llm import GatewayLLM, build_system_prompt, build_user_message, parse_action
+from triage.llm import (REFERENCE_FAMILY_RULE, RUNBOOK_BEFORE_DIAGNOSIS_LINE, GatewayLLM, build_system_prompt,
+                        build_user_message, parse_action)
 from triage.schemas import FinalReportAction, ToolCallAction
 from triage.validator import validate_report
 from triage.graph import investigate
@@ -127,7 +128,7 @@ def test_v1_and_v2_prompts_are_unchanged(version: str) -> None:
 
 
 def test_v3_prompt_is_unchanged() -> None:
-    """Recorded after the live v3 runs of 2026-12-20; the v3 prompt must stay byte-identical."""
+    """The v3 prompt (labelled v32 in the result files of 2026-12-20) must stay byte-identical."""
     expected = (GOLDEN / "system_prompt_v3.txt").read_bytes()
     assert build_system_prompt(AGENT_BUDGETS["v3"]).encode("utf-8") == expected
 
@@ -145,9 +146,10 @@ def test_v3_prompt_offers_search_logs_and_changes_rule_4() -> None:
     assert "4. Start with one query_logs call" not in v3
     runbooks = v3.split("### search_runbooks\n", 1)[1].split("\n", 1)[0]
     assert "ranked by combined term and meaning similarity" in runbooks
-    # Everything else is the v2 prompt: the role and topology, and rules 5 to 9.
-    assert v3.split("## Tools")[0] == v2.split("## Tools")[0]
-    assert v3.split("\n5. ")[1] == v2.split("\n5. ")[1]
+    # Everything else is the v2 prompt, plus two added sentences: one next to the family list and
+    # one after rule 9. The role, the topology and rules 5 to 9 are unchanged.
+    assert v3.split("## Tools")[0].replace(f"{REFERENCE_FAMILY_RULE}\n", "") == v2.split("## Tools")[0]
+    assert v3.split("\n5. ")[1] == v2.split("\n5. ")[1] + RUNBOOK_BEFORE_DIAGNOSIS_LINE + "\n"
 
 
 def test_system_prompt_examples_parse() -> None:

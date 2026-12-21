@@ -26,13 +26,10 @@ class AgentBudget(BaseModel):
     v1: the report deadline lives only in the system prompt.
     v2: code enforces it. Tools are allowed through turn `tool_turns`, the report is due on the
     next turn, and the last turn is reserved for one repair.
-    v3: the v2 limits, with runbooks ranked by fused lexical and embedding ranks.
-    v31: v3 with argument refusals that name the field and the tool's arguments, and one more
-    prompt line asking for a runbook search before a diagnosis.
-    v32: v31 with a service filter on search_logs, and the rule for runbooks of other families
-    in the prompt and in the repair message after a bad family value.
-    v33: v32 where, if a report is rejected only because a rule-out metric was never queried, the
-    graph fetches that metric before the repair turn.
+    v3: the v2 limits, with runbooks ranked by fused lexical and embedding ranks, a search_logs
+    tool (with a service filter), argument refusals that name the field and the tool's arguments,
+    a prompt line asking for a runbook search before a diagnosis, and the rule for runbooks of
+    other families in the prompt and in the repair message after a bad family value.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -45,9 +42,7 @@ class AgentBudget(BaseModel):
     tools: tuple[str, ...] = READ_TOOL_NAMES
     detailed_argument_errors: bool = False
     runbook_before_diagnosis: bool = False
-    search_logs_service: bool = False
     reference_family_rule: bool = False
-    auto_fetch_rule_out: bool = False
 
     @property
     def tool_turns(self) -> int:
@@ -59,14 +54,11 @@ AGENT_BUDGETS = {
                       enforce_schedule=False),
     "v2": AgentBudget(version="v2", max_model_turns=10, max_tool_calls=8, enforce_schedule=True),
     "v3": AgentBudget(version="v3", max_model_turns=10, max_tool_calls=8, enforce_schedule=True,
-                      retrieval="hybrid", tools=(*READ_TOOL_NAMES, "search_logs")),
+                      retrieval="hybrid", tools=(*READ_TOOL_NAMES, "search_logs"),
+                      detailed_argument_errors=True, runbook_before_diagnosis=True,
+                      reference_family_rule=True),
 }
-AGENT_BUDGETS["v31"] = AGENT_BUDGETS["v3"].model_copy(
-    update={"version": "v31", "detailed_argument_errors": True, "runbook_before_diagnosis": True})
-AGENT_BUDGETS["v32"] = AGENT_BUDGETS["v31"].model_copy(
-    update={"version": "v32", "search_logs_service": True, "reference_family_rule": True})
-AGENT_BUDGETS["v33"] = AGENT_BUDGETS["v32"].model_copy(update={"version": "v33", "auto_fetch_rule_out": True})
-DEFAULT_AGENT_VERSION = "v32"
+DEFAULT_AGENT_VERSION = "v3"
 AGENT_VERSION_VAR = "TRIAGE_AGENT_VERSION"
 
 
@@ -89,7 +81,7 @@ def get_disabled_sources(names: list[str] | None = None) -> list[str]:
 
 
 def get_budget(version: str | None = None) -> AgentBudget:
-    """Budget for `version`, else TRIAGE_AGENT_VERSION, else the default (v32)."""
+    """Budget for `version`, else TRIAGE_AGENT_VERSION, else the default (v3)."""
     name = (version or os.environ.get(AGENT_VERSION_VAR, "").strip() or DEFAULT_AGENT_VERSION).lower()
     if name not in AGENT_BUDGETS:
         raise ConfigError(f"unknown agent version {name!r}; choose one of {', '.join(AGENT_BUDGETS)}")

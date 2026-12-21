@@ -1,6 +1,6 @@
 # Retrieval upgrade (agent v3): results
 
-v3 adds three things to v2, with the same budget (10 model turns, 8 tool calls, schedule
+The first v3 (stage 1 below) adds three things to v2, with the same budget (10 model turns, 8 tool calls, schedule
 enforced in code):
 - a `search_logs` tool: hybrid lexical and embedding search over one incident's log lines;
 - hybrid ranking in `search_runbooks`;
@@ -10,7 +10,27 @@ Design: `docs/rag_plan.md`. Targets, fixed before any live v3 run:
 `docs/failure_budget.md`, "Addendum: agent v3 targets". Causes of the regressions:
 `evaluation/results/v3_failure_analysis.md`.
 
-**The default is now v32.** Its results are in section 8; sections 1 to 7 are about v3.
+**The default v3 is the stage 3 build, labelled `v32` in its result files.** Its results are in
+section 8; sections 1 to 7 are about stage 1, the first v3, whose files are labelled `v3`.
+
+### v3 development stages
+
+| Stage | Id in the result files | Tag | Result files (`evaluation/results/`) | Correct (dev / held-out / held-out-2) |
+|---|---|---|---|---|
+| 1 | `v3` | `rag-v3-evaluated` | `20261220T000245Z_v3_real-provider.json`, `20261220T000909Z_v3_real-provider_heldout.json`, `20261220T001757Z_v3_real-provider_heldout2.json` | 22/30, 26/36, 15/24 |
+| 2 | `v31` | `rag-v31-checked` | `20261220T025442Z_v31_real-provider.json` (development only) | 22/30 |
+| 3 | `v32` | `rag-v32` | `20261220T031933Z_v32_real-provider.json`, `20261220T033614Z_v32_real-provider_heldout.json`, `20261220T034238Z_v32_real-provider_heldout2.json` | 26/30, 28/36, 15/24 |
+| 4 | `v33` | none (code in commit `2737e01`, runs and check script in `5fb97fb`) | `20261220T232926Z_v33_real-provider.json`, `20261220T233528Z_v33_real-provider_heldout.json`, `20261220T233905Z_v33_real-provider_heldout2.json` | 29/30, 32/36, 13/24 |
+
+
+Stage 1 is the first v3 (`search_logs`, hybrid runbook ranking, prompt rule 4). Stage 2 adds named
+argument refusals and the runbook-search line. **Stage 3 is the final v3:** stage 2 plus the
+`service` filter on `search_logs` and the report-family rule. Stage 4 adds an automatic fetch of a
+missing rule-out metric before the repair turn; it was tested, not adopted, and its code was
+removed. **Result files named `v3`, `v31`, `v32` and `v33` predate the consolidation. The final v3
+equals the file labelled `v32`.** Only `v1`, `v2` and `v3` can be run now; `compare.py`,
+`gate.py` and the harness summary still read the version string stored in the old files.
+
 
 Read every comparison below with two caveats:
 - **Three changes at once.** v2 and v3 differ in the tool, the runbook ranking and the prompt
@@ -270,6 +290,8 @@ Misses:
 
 ## 7. Limitations
 
+These are the limitations of stage 1. The final v3's are at the end of section 8.
+
 - **Confound and no ablation.** Three changes at once; section 7 of the plan was not run.
 - **Small samples.** 3 reps per case. A single case can swing by two runs between sessions
   (H07, H08 under v2).
@@ -286,15 +308,15 @@ Misses:
   run, not at the Dec. 2 run measured on four runbooks. The gate on the held-out suites still
   needs an explicit `--baseline`.
 
-## 8. v32 (the default)
+## 8. The final v3 (labelled v32)
 
-v32 is v3 plus: argument refusals that name the field and the accepted arguments, a prompt line
-asking for a runbook search before a diagnosis (both from v31), a `service` filter on
+The final v3, labelled `v32` in its result files, is stage 1 plus: argument refusals that name the field and the accepted arguments, a prompt line
+asking for a runbook search before a diagnosis (both from stage 2, `v31`), a `service` filter on
 `search_logs`, and one rule, in the prompt and the repair message, for runbooks outside the report
 families.
 
-**All three suites were seen before v32.** Its changes were chosen after reading results on them,
-so these rates are not evidence about new incidents. v31 (development only, 22/30, two checks
+**All three suites were seen before this build.** Its changes were chosen after reading results on them,
+so these rates are not evidence about new incidents. Stage 2, `v31` (development only, 22/30, two checks
 failed) is in `docs/failure_budget.md`.
 
 | Short name | File |
@@ -303,19 +325,25 @@ failed) is in `docs/failure_budget.md`.
 | held-out v32 | `20261220T033614Z_v32_real-provider_heldout.json` |
 | held-out-2 v32 | `20261220T034238Z_v32_real-provider_heldout2.json` |
 
-| Suite | v2 correct | v32 correct, Wilson 95% | Gate, v32 against v2 | Mean score v2 → v32 (gate) |
-|---|---|---|---|---|
-| Development (D01–D10) | 23/30 = 77% | 26/30 = 87% [70%, 95%] | **WARN**: D03 dropped by 1.00 | 0.870 → 0.926, 18 cases |
-| Held-out (H01–H12) | 32/36 = 89% | 28/36 = 78% [62%, 88%] | **WARN**: mean dropped by 0.111; H05 by 1.00 | 0.889 → 0.778, 12 cases |
-| Held-out-2 (X01–X08) | 7/24 = 29% | 15/24 = 62% [43%, 79%] | PASS | 0.292 → 0.625, 8 cases |
+| Suite | v2 correct | v32 correct, Wilson 95% | Gate, v32 against v2 | Mean score v2 → v32 (gate) | Mean tokens per run |
+|---|---|---|---|---|---|
+| Development (D01–D10) | 23/30 = 77% | 26/30 = 87% [70%, 95%] | **WARN**: D03 dropped by 1.00 | 0.870 → 0.926, 18 cases | −42% |
+| Held-out (H01–H12) | 32/36 = 89% | 28/36 = 78% [62%, 88%] | **WARN**: mean dropped by 0.111; H05 by 1.00 | 0.889 → 0.778, 12 cases | −40% |
+| Held-out-2 (X01–X08) | 7/24 = 29% | 15/24 = 62% [43%, 79%] | PASS | 0.292 → 0.625, 8 cases | −26% |
 
 - The v2 files are those of section 2. They were not made side by side with the v32 runs.
 - The gate is `evaluation/gate.py`: development against `evaluation/baseline.json` (dev v2), the
-  held-out suites with the matching v2 file as `--baseline`. No paired comparison files were made
-  for v32, so there is no interval on the differences.
+  held-out suites with the matching v2 file as `--baseline`.
+- Paired comparison files were made afterwards
+  (`comparison_v2_20261219T235739Z_vs_v32_20261220T031933Z`, `comparison_v2_20261220T000601Z_vs_v32_20261220T033614Z_heldout`,
+  `comparison_v2_20261220T001514Z_vs_v32_20261220T034238Z_heldout2`, each `.json` and `.md`). Paired
+  difference in correct rate, 95% interval: development +10 points [−23, +40] and held-out −11
+  [−31, +3], neither showing a difference; held-out-2 +33 [+8, +58], v3 better. No new
+  wrong-diagnosis case on any suite.
 - **Held-out is below v2** (28/36 against 32/36). The gate is WARN, not BLOCK (the drop is under
-  0.15), so v32 is the default.
-- **Development checks** (`python -m evaluation.v32_check`, dev v32): a **PASS** (0 refused
+  0.15), so this build became the default.
+- **Development checks** (stage 3's four checks, measured on the dev file with `v32_check`, a script
+  that was removed in the consolidation and is in git history under the tag `rag-v32`): a **PASS** (0 refused
   `search_logs` calls), b **PASS** (0 of 3 runs with a family schema error ended
   `validation_failed`), c **PASS** (26/30), d **PASS** (0 new wrong diagnoses).
 - **Failure budget** (dev, held-out, held-out-2): wrong diagnosis 0/36, 0/36, 5/24 (21%, above the
@@ -327,3 +355,28 @@ Known limitations:
   querying `db_pool_active`, the validator rejects it, and the repair turn cannot call tools. Two
   runs then abstained and one ended `validation_failed`.
 - **The cache stampede (X07, X08) is still diagnosed as `dependency_failure`,** in 5 of 6 runs.
+
+### Stage 4 (`v33`): tested, not adopted
+
+Stage 4 is stage 3 plus an automatic fetch of a missing rule-out metric before the repair turn.
+Files: `20261220T232926Z_v33_real-provider.json` (29/30), `20261220T233528Z_v33_real-provider_heldout.json`
+(32/36), `20261220T233905Z_v33_real-provider_heldout2.json` (13/24).
+
+**Stage 4 (v33) record.** Check b failed: H11 had 3 wrong diagnoses against 0 in v32, and X07 had
+3 against 2. Checks a (D03 and H05 3/3 each), c (29/30, 32/36) and d (unsafe action 0) passed. The
+automatic fetch fired in 10 of 104 runs: 8 ended correct, 2 wrong (X07 reps 1 and 2, which fetched
+`db_pool_active` and kept `dependency_failure`). The H11 regression happened without the fetch
+firing, so it is run-to-run variance. X07 rep 1 is the one real flip: v32 abstained there, v33
+fetched the metric and kept the wrong family.
+
+
+### Limitations of the final v3
+
+- **Temperature-0 runs still vary.** H11 was correct in the v32 runs and wrong in all three v33
+  runs, with the auto-fetch not involved.
+- **3 repetitions per case cannot separate a one-run effect from noise.**
+- **D03 and H05 abstain under v3.** The model reaches `dependency_failure` without querying
+  `db_pool_active`, the validator rejects it, and the repair turn cannot call tools.
+
+- H05 still fails the rule-out check, and the cache stampede (X07, X08) is still diagnosed as
+  `dependency_failure` (see the list above).

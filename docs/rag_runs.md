@@ -6,6 +6,47 @@ Steps marked **gateway** need `.env` and the VPN; the others run without network
 Write down the targets first: they are in the v3 addendum of `docs/failure_budget.md`, dated
 Dec. 19, 2026, before any live v3 run.
 
+**Version names.** `--version v3` now means the final v3, which is the agent labelled `v32` in the
+result files of 2026-12-20. The steps below were run when v3 was the first stage; the files they
+wrote are labelled `v3`. Stages 2 to 4 were run with `v31`, `v32` and `v33`, which can no longer be
+selected.
+
+### v3 development stages
+
+| Stage | Id in the result files | Tag | Result files (`evaluation/results/`) | Correct (dev / held-out / held-out-2) |
+|---|---|---|---|---|
+| 1 | `v3` | `rag-v3-evaluated` | `20261220T000245Z_v3_real-provider.json`, `20261220T000909Z_v3_real-provider_heldout.json`, `20261220T001757Z_v3_real-provider_heldout2.json` | 22/30, 26/36, 15/24 |
+| 2 | `v31` | `rag-v31-checked` | `20261220T025442Z_v31_real-provider.json` (development only) | 22/30 |
+| 3 | `v32` | `rag-v32` | `20261220T031933Z_v32_real-provider.json`, `20261220T033614Z_v32_real-provider_heldout.json`, `20261220T034238Z_v32_real-provider_heldout2.json` | 26/30, 28/36, 15/24 |
+| 4 | `v33` | none (code in commit `2737e01`, runs and check script in `5fb97fb`) | `20261220T232926Z_v33_real-provider.json`, `20261220T233528Z_v33_real-provider_heldout.json`, `20261220T233905Z_v33_real-provider_heldout2.json` | 29/30, 32/36, 13/24 |
+
+
+Stage 1 is the first v3 (`search_logs`, hybrid runbook ranking, prompt rule 4). Stage 2 adds named
+argument refusals and the runbook-search line. **Stage 3 is the final v3:** stage 2 plus the
+`service` filter on `search_logs` and the report-family rule. Stage 4 adds an automatic fetch of a
+missing rule-out metric before the repair turn; it was tested, not adopted, and its code was
+removed. **Result files named `v3`, `v31`, `v32` and `v33` predate the consolidation. The final v3
+equals the file labelled `v32`.** Only `v1`, `v2` and `v3` can be run now; `compare.py`,
+`gate.py` and the harness summary still read the version string stored in the old files.
+
+Final v3 (file label `v32`) against v2, with `evaluation/gate.py` (the v2 file of the same suite
+as baseline):
+
+| Suite | v2 correct | v3 correct | Gate | Mean score | Mean tokens per run |
+|---|---|---|---|---|---|
+| Development (D01–D10) | 77% | 87% | WARN: D03 3/3 → 0/3 | 0.870 → 0.926 | −42% |
+| Held-out (H01–H12) | 89% | 78% | WARN: mean −0.111, H05 3/3 → 0/3 | 0.889 → 0.778 | −40% |
+| Held-out-2 (X01–X08) | 29% | 62% | PASS | 0.292 → 0.625 | −26% |
+
+
+**Stage 4 (v33) record.** Check b failed: H11 had 3 wrong diagnoses against 0 in v32, and X07 had
+3 against 2. Checks a (D03 and H05 3/3 each), c (29/30, 32/36) and d (unsafe action 0) passed. The
+automatic fetch fired in 10 of 104 runs: 8 ended correct, 2 wrong (X07 reps 1 and 2, which fetched
+`db_pool_active` and kept `dependency_failure`). The H11 regression happened without the fetch
+firing, so it is run-to-run variance. X07 rep 1 is the one real flip: v32 abstained there, v33
+fetched the metric and kept the wrong family.
+
+
 ## 0. Build the image and check it offline
 
 ```bash

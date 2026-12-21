@@ -79,7 +79,7 @@ def format_validation_error(exc: ValidationError) -> str:
     return ("invalid arguments: " + "; ".join(parts))[:MAX_MESSAGE_CHARS]
 
 
-# v31 repeats a model-chosen argument name back only if it looks like one: a short identifier.
+# v3 repeats a model-chosen argument name back only if it looks like one: a short identifier.
 _ARGUMENT_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,39}")
 _TIME = TypeAdapter(AwareDatetime)
 
@@ -103,7 +103,7 @@ def accepted_arguments(problems: list[str], tool: str, model: type[BaseModel]) -
 
 def describe_argument_errors(exc: ValidationError, tool: str, model: type[BaseModel],
                              raw: dict[str, Any], entry: IncidentEntry) -> str:
-    """v31 refusal text: names each offending argument and lists the accepted ones.
+    """v3 refusal text: names each offending argument and lists the accepted ones.
 
     Argument values are never echoed. An argument name is echoed only if it is a short identifier.
     """

@@ -136,3 +136,9 @@ the third X07 run abstained after the `db_pool_active` rejection; a wrong diagno
 fail check b.
 
 **Held-out sets are not used to claim accuracy for v33,** because all three suites have been seen.
+
+**Note (Dec. 20, 2026, consolidation).** The check scripts named above (`evaluation/v31_check.py`,
+`evaluation/v32_check.py`, `evaluation/v33_check.py`) were removed when the agent versions were
+consolidated into v1, v2 and v3. They are in git history: v31_check under the tag
+`rag-v31-checked`, v32_check under `rag-v32`, and v33_check in commit `5fb97fb` (v33 has no tag).
+The addenda above are kept as written; "v32" there is the final v3.

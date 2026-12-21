@@ -66,15 +66,15 @@ class SearchLogsRanks(unittest.TestCase):
 class VersionSelector(unittest.TestCase):
     BASE = {"mode": ["offline"], "incident": ["INC-004"], "question": ["What caused the incident?"]}
 
-    def test_default_is_v32(self) -> None:
+    def test_default_is_v3(self) -> None:
         run, error = server.validate_run(dict(self.BASE))
         self.assertIsNone(error)
-        self.assertEqual(run["version"], "v32")
+        self.assertEqual(run["version"], "v3")
         argv = server.run_argv("triage-ui-test", run)
-        self.assertEqual(argv[argv.index("--agent-version") + 1], "v32")
+        self.assertEqual(argv[argv.index("--agent-version") + 1], "v3")
 
     def test_each_version_reaches_the_cli(self) -> None:
-        for version in ("v1", "v2", "v3", "v31", "v32", "v33"):
+        for version in ("v1", "v2", "v3"):
             run, error = server.validate_run({**self.BASE, "version": [version]})
             self.assertIsNone(error)
             argv = server.run_argv("triage-ui-test", run)
@@ -82,7 +82,7 @@ class VersionSelector(unittest.TestCase):
             self.assertEqual(argv.count("--agent-version"), 1)
 
     def test_unknown_versions_are_rejected(self) -> None:
-        for bad in ("v4", "V3", "", "v3; rm -rf /", "--help"):
+        for bad in ("v4", "V3", "v31", "v32", "v33", "", "v3; rm -rf /", "--help"):
             run, error = server.validate_run({**self.BASE, "version": [bad]})
             self.assertIsNone(run, bad)
             self.assertTrue(error)

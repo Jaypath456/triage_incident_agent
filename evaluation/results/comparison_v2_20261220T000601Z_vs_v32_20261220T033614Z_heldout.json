@@ -1,0 +1,121 @@
+{
+ "a": "v2",
+ "b": "v32",
+ "mode": "real-provider",
+ "split": "heldout",
+ "unit": "case (mean over repetitions)",
+ "cases": 12,
+ "mean_difference": -0.1111,
+ "bootstrap95": [
+  -0.3056,
+  0.0278
+ ],
+ "bootstrap_samples": 10000,
+ "seed": 410510,
+ "reading": "no difference shown (interval includes 0)",
+ "cases_better": 1,
+ "cases_worse": 3,
+ "cases_same": 8,
+ "new_wrong_cases": [],
+ "tokens_change": -0.4025,
+ "per_case": {
+  "H01": {
+   "a": 1.0,
+   "b": 1.0,
+   "diff": 0.0
+  },
+  "H02": {
+   "a": 0.667,
+   "b": 0.333,
+   "diff": -0.333
+  },
+  "H03": {
+   "a": 1.0,
+   "b": 1.0,
+   "diff": 0.0
+  },
+  "H04": {
+   "a": 1.0,
+   "b": 1.0,
+   "diff": 0.0
+  },
+  "H05": {
+   "a": 1.0,
+   "b": 0.0,
+   "diff": -1.0
+  },
+  "H06": {
+   "a": 1.0,
+   "b": 1.0,
+   "diff": 0.0
+  },
+  "H07": {
+   "a": 1.0,
+   "b": 1.0,
+   "diff": 0.0
+  },
+  "H08": {
+   "a": 0.333,
+   "b": 0.333,
+   "diff": 0.0
+  },
+  "H09": {
+   "a": 1.0,
+   "b": 1.0,
+   "diff": 0.0
+  },
+  "H10": {
+   "a": 1.0,
+   "b": 0.667,
+   "diff": -0.333
+  },
+  "H11": {
+   "a": 1.0,
+   "b": 1.0,
+   "diff": 0.0
+  },
+  "H12": {
+   "a": 0.667,
+   "b": 1.0,
+   "diff": 0.333
+  }
+ },
+ "versions": {
+  "v2": {
+   "file_created_utc": "20261220T000601Z",
+   "budget": {
+    "max_model_turns": 10,
+    "max_tool_calls": 8,
+    "enforce_schedule": true
+   },
+   "runs": 36,
+   "success_rate": 0.8889,
+   "abstained_rate": 0.0833,
+   "wrong_rate": 0.0278,
+   "no_answer_rate": 0.0,
+   "mean_model_calls": 6.06,
+   "mean_tool_calls": 4.78,
+   "mean_latency_s": 5.21,
+   "mean_tokens": 52622.4,
+   "must_pass_failures": []
+  },
+  "v32": {
+   "file_created_utc": "20261220T033614Z",
+   "budget": {
+    "max_model_turns": 10,
+    "max_tool_calls": 8,
+    "enforce_schedule": true
+   },
+   "runs": 36,
+   "success_rate": 0.7778,
+   "abstained_rate": 0.1667,
+   "wrong_rate": 0.0,
+   "no_answer_rate": 0.0556,
+   "mean_model_calls": 4.94,
+   "mean_tool_calls": 3.56,
+   "mean_latency_s": 6.58,
+   "mean_tokens": 31441.7,
+   "must_pass_failures": []
+  }
+ }
+}

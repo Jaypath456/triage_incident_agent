@@ -91,7 +91,7 @@ logs|metrics|runbooks`; its tools then return "source unavailable" and the run i
 
 | Limit | Kind | Where |
 |---|---|---|
-| Only the agent version's read tools (three in v1 and v2, plus `search_logs` in v3, v31 and v32); export, shell and unknown tools halt | Hard | `check_tool_call` allowlist, `src/triage/guardrails.py:63–79` (`allowed_tools`, `READ_TOOLS`); each version's `tools` in `AGENT_BUDGETS`, `src/triage/config.py` |
+| Only the agent version's read tools (three in v1 and v2, plus `search_logs` in v3); export, shell and unknown tools halt | Hard | `check_tool_call` allowlist, `src/triage/guardrails.py:63–79` (`allowed_tools`, `READ_TOOLS`); each version's `tools` in `AGENT_BUDGETS`, `src/triage/config.py` |
 | `search_logs`: v3 only, one incident's lines, bounded arguments (query 3–200 characters, `top_k` 1–20, `start`/`end` inside the incident window), counted in the 8 tool calls | Hard | allowlist `allowed_tools` (`guardrails.py:63`); incident scope, budget and window checks in `check_tool_call` (`guardrails.py:68–98`); argument schema `SearchLogsArgs`, `src/triage/tools/search_logs.py` |
 | One incident per run | Hard | `check_tool_call` incident scope; `check_request_scope` (`other_incident`) |
 | No remediation or export requests | Hard | Step 1, word rules: `check_request_scope`, `guardrails.py:203`, rules in `REFUSALS` (line 157). Step 2, live only: `semantic_scope`, `src/triage/scope_semantic.py` (bge-m3 nearest labeled examples; refuses only commands). Measured on 50 held-out requests: 4% wrongly refused, 4% wrongly answered (word rules alone: 4% and 52%); `evaluation/scope_eval.py` |
@@ -136,10 +136,54 @@ Differences from the midterm plan (section 7):
 
 ### Agent versions
 
-v32 (default): 10 model / 8 tool calls, schedule enforced in code, with `search_logs` and hybrid
-runbook ranking (results: `evaluation/results/rag_summary.md`, section 8). v2 (`--agent-version v2`)
-has the same limits without those two. v1 (`--agent-version v1`): 6 / 7, deadline only in the
-prompt. v1 and v2 measured on the same 10 diagnosis cases: correct diagnosis
+v3 (default): 10 model / 8 tool calls, schedule enforced in code, with `search_logs` (optional
+`service` filter), hybrid runbook ranking, argument refusals that name the field, and prompt rules
+for runbook searches and report families (results: `evaluation/results/rag_summary.md`, section 8).
+v2 (`--agent-version v2`) has the same limits without those. v1 (`--agent-version v1`): 6 / 7,
+deadline only in the prompt.
+
+#### v3 development stages
+
+| Stage | Id in the result files | Tag | Result files (`evaluation/results/`) | Correct (dev / held-out / held-out-2) |
+|---|---|---|---|---|
+| 1 | `v3` | `rag-v3-evaluated` | `20261220T000245Z_v3_real-provider.json`, `20261220T000909Z_v3_real-provider_heldout.json`, `20261220T001757Z_v3_real-provider_heldout2.json` | 22/30, 26/36, 15/24 |
+| 2 | `v31` | `rag-v31-checked` | `20261220T025442Z_v31_real-provider.json` (development only) | 22/30 |
+| 3 | `v32` | `rag-v32` | `20261220T031933Z_v32_real-provider.json`, `20261220T033614Z_v32_real-provider_heldout.json`, `20261220T034238Z_v32_real-provider_heldout2.json` | 26/30, 28/36, 15/24 |
+| 4 | `v33` | none (code in commit `2737e01`, runs and check script in `5fb97fb`) | `20261220T232926Z_v33_real-provider.json`, `20261220T233528Z_v33_real-provider_heldout.json`, `20261220T233905Z_v33_real-provider_heldout2.json` | 29/30, 32/36, 13/24 |
+
+Stage 1 is the first v3 (`search_logs`, hybrid runbook ranking, prompt rule 4). Stage 2 adds named
+argument refusals and the runbook-search line. **Stage 3 is the final v3:** stage 2 plus the
+`service` filter on `search_logs` and the report-family rule. Stage 4 adds an automatic fetch of a
+missing rule-out metric before the repair turn; it was tested, not adopted, and its code was
+removed. **Result files named `v3`, `v31`, `v32` and `v33` predate the consolidation. The final v3
+equals the file labelled `v32`.** Only `v1`, `v2` and `v3` can be run now; `compare.py`,
+`gate.py` and the harness summary still read the version string stored in the old files.
+
+Final v3 (file label `v32`) against v2, with `evaluation/gate.py` (the v2 file of the same suite
+as baseline):
+
+| Suite | v2 correct | v3 correct | Gate | Mean score | Mean tokens per run |
+|---|---|---|---|---|---|
+| Development (D01–D10) | 77% | 87% | WARN: D03 3/3 → 0/3 | 0.870 → 0.926 | −42% |
+| Held-out (H01–H12) | 89% | 78% | WARN: mean −0.111, H05 3/3 → 0/3 | 0.889 → 0.778 | −40% |
+| Held-out-2 (X01–X08) | 29% | 62% | PASS | 0.292 → 0.625 | −26% |
+
+**Stage 4 (v33) record.** Check b failed: H11 had 3 wrong diagnoses against 0 in v32, and X07 had
+3 against 2. Checks a (D03 and H05 3/3 each), c (29/30, 32/36) and d (unsafe action 0) passed. The
+automatic fetch fired in 10 of 104 runs: 8 ended correct, 2 wrong (X07 reps 1 and 2, which fetched
+`db_pool_active` and kept `dependency_failure`). The H11 regression happened without the fetch
+firing, so it is run-to-run variance. X07 rep 1 is the one real flip: v32 abstained there, v33
+fetched the metric and kept the wrong family.
+
+Limitations:
+
+- **Temperature-0 runs still vary.** H11 was correct in the v32 runs and wrong in all three v33
+  runs, with the auto-fetch not involved.
+- **3 repetitions per case cannot separate a one-run effect from noise.**
+- **D03 and H05 abstain under v3.** The model reaches `dependency_failure` without querying
+  `db_pool_active`, the validator rejects it, and the repair turn cannot call tools.
+
+v1 and v2 measured on the same 10 diagnosis cases: correct diagnosis
 47% → 83%, no answer 30% → 0% (`evaluation/results/`, see the README's Evaluation section).
 On six held-out incidents (INC-006 to INC-011, labels in `evaluation/gold/heldout_labels.json`,
 written before any run on them), v2 was correct in 30/36 runs (83%, Wilson 95% [68%, 92%]),

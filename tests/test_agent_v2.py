@@ -60,9 +60,9 @@ def test_budgets_per_version():
     assert v2.tool_turns == 8
 
 
-def test_default_is_v32_and_env_selects(monkeypatch):
+def test_default_is_v3_and_env_selects(monkeypatch):
     monkeypatch.delenv("TRIAGE_AGENT_VERSION", raising=False)
-    assert get_budget().version == "v32"
+    assert get_budget().version == "v3"
     monkeypatch.setenv("TRIAGE_AGENT_VERSION", "v1")
     assert get_budget().version == "v1" and get_budget("v2").version == "v2"
     with pytest.raises(ConfigError):
@@ -140,5 +140,5 @@ def test_cli_flag_selects_version(tmp_path):
     v1 = subprocess.run(base + ["--agent-version", "v1"], cwd=tmp_path, env=env, text=True,
                         capture_output=True)
     assert default.returncode == v1.returncode == 0, default.stdout + default.stderr + v1.stdout + v1.stderr
-    assert "/10, tools=5/8 (agent v32)" in default.stdout and "/6, tools=4/7 (agent v1)" in v1.stdout
+    assert "/10, tools=5/8 (agent v3)" in default.stdout and "/6, tools=4/7 (agent v1)" in v1.stdout
 

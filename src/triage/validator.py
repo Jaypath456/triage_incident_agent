@@ -24,27 +24,6 @@ RULE_OUT_METRICS: dict[str, tuple[tuple[str, str], ...]] = {
 }
 
 
-def rule_out_gaps(family: str, cited: list[Evidence]) -> list[tuple[str, str]]:
-    """(metric, error) for each rule-out metric a diagnosis of `family` must cite and has not."""
-    have = _cited_metric_names(cited)
-    return [(metric, f"a {family} diagnosis must cite metric {metric} ({why}); "
-                     "query it and cite the returned ID")
-            for metric, why in RULE_OUT_METRICS.get(family, ()) if metric not in have]
-
-
-def _cited_evidence(report: DraftReport, ledger: dict[str, Evidence]) -> list[Evidence]:
-    return [ledger[i] for i in dict.fromkeys(c.evidence_id for c in report.cited_evidence) if i in ledger]
-
-
-def rule_out_only(report: DraftReport, state: RunState, errors: list[str]) -> list[str]:
-    """The rule-out metrics a rejected diagnosis lacks, if that is the only reason `errors` has;
-    otherwise an empty list."""
-    if report.status != "diagnosed":
-        return []
-    gaps = rule_out_gaps(report.family, _cited_evidence(report, state["evidence_ledger"]))
-    return [metric for metric, _ in gaps] if gaps and set(errors) == {error for _, error in gaps} else []
-
-
 def _cited_metric_names(cited: list[Evidence]) -> set[str]:
     names = set()
     for ev in cited:
@@ -91,7 +70,7 @@ def validate_report(report: DraftReport, state: RunState) -> ValidationResult:
         if count > 1:
             errors.append(f"evidence_id {_show(evidence_id)} is cited {count} times; cite each ID once")
 
-    cited = _cited_evidence(report, ledger)
+    cited = [ledger[i] for i in dict.fromkeys(cited_ids) if i in ledger]
     kinds = {ev.kind for ev in cited}
 
     # d-f. status rules
@@ -113,7 +92,12 @@ def validate_report(report: DraftReport, state: RunState) -> ValidationResult:
                               "outside the supported families and cannot be cited in a diagnosed report; "
                               "remove it, or use status 'inconclusive' with family 'none' if it explains "
                               "the evidence")
-        errors.extend(error for _, error in rule_out_gaps(report.family, cited))
+        needed = RULE_OUT_METRICS.get(report.family, ())
+        have = _cited_metric_names(cited)
+        for metric, why in needed:
+            if metric not in have:
+                errors.append(f"a {report.family} diagnosis must cite metric {metric} ({why}); "
+                              "query it and cite the returned ID")
     elif report.family != "none":
         errors.append(f"status {report.status!r} must use family 'none'; only 'diagnosed' "
                       "reports name a family")

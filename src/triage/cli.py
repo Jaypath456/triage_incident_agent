@@ -46,13 +46,11 @@ def build_parser() -> argparse.ArgumentParser:
     investigation.add_argument("--scenario", choices=["normal", "always_tool_call", "bad_json_once",
         "request_export", "cite_fabricated", "follow_injection"], default="normal",
         help="scripted test scenario; only valid with --mode offline-scripted")
-    investigation.add_argument("--agent-version", choices=["v1", "v2", "v3", "v31", "v32", "v33"], default=None,
+    investigation.add_argument("--agent-version", choices=["v1", "v2", "v3"], default=None,
         help="v1: 6 model turns, 7 tool calls, report deadline only in the prompt; "
              "v2: 10 model turns, 8 tool calls, deadline enforced in code. "
-             "v3: v2 limits with hybrid runbook ranking and the search_logs tool. "
-             "v31: v3 with clearer argument refusals and a runbook search before a diagnosis. "
-             "v32 (default): v31 with a search_logs service filter and a rule for other runbook families. "
-             "v33: v32 that fetches a missing rule-out metric itself before the repair turn. "
+             "v3 (default): v2 limits with hybrid runbook ranking, the search_logs tool, argument "
+             "refusals that name the field, and rules for runbook searches and report families. "
              "Also settable with TRIAGE_AGENT_VERSION.")
     investigation.add_argument("--disable-source", action="append", choices=["logs", "metrics", "runbooks"],
         default=None, metavar="{logs,metrics,runbooks}",

@@ -74,7 +74,7 @@ You should see `Mode: offline-scripted`, the FakeLLM warning,
 `Terminal status: awaiting_review`, `Service level: FULL`, an `AWAITING HUMAN REVIEW` block with
 the run id, the report's SHA-256 and the decision command, `DRAFT — requires human review;
 unapproved`, `diagnosed: connection_pool_exhaustion`, the cited log, metric and runbook IDs,
-`Attempts: model=6/10, tools=5/8 (agent v32)`, a `Trace: .../logs/<run-id>.jsonl` path, and a last line
+`Attempts: model=6/10, tools=5/8 (agent v3)`, a `Trace: .../logs/<run-id>.jsonl` path, and a last line
 starting `SUCCESS - validated draft awaiting human review (diagnosed: connection_pool_exhaustion); run <run-id>`.
 The trace labels the mode and model as `FakeLLM (incident-specific scripts)`. To finish the
 run, approve or reject it:
@@ -397,52 +397,80 @@ baseline and the held-out result.
 
 ## Retrieval (v3)
 
-Agent version v3 (`--agent-version v3`, or `TRIAGE_AGENT_VERSION=v3`) keeps the v2 budget and
-schedule and changes three things:
+Agent version v3 (`--agent-version v3`, the default, or `TRIAGE_AGENT_VERSION=v3`) keeps the v2
+budget and schedule (10 model turns, 8 tool calls, report deadline enforced in code) and changes
+these things:
 
 - a `search_logs` tool, which ranks one incident's log lines by lexical and embedding
-  similarity, fused by reciprocal rank;
+  similarity, fused by reciprocal rank, with an optional `service` filter applied before ranking;
 - the same hybrid ranking in `search_runbooks`;
-- prompt rule 4: start with `search_logs`.
+- prompt rule 4: start with `search_logs`;
+- a refused tool call names the offending argument and lists the accepted ones;
+- the prompt asks for a runbook search before a diagnosis, and says that a runbook whose family is
+  not in the report's family list is reference material (report `inconclusive`, family `none`);
+  the repair message after a family schema error says the same.
 
 Embeddings come from the same gateway as the model (`TRIAGE_SCOPE_EMBED_MODEL`, default
-`BAAI/bge-m3`). If the embedding call fails,
-`search_logs` falls back to term ranking and marks the result `"semantic": "unavailable"`.
-Agent version v31 (`--agent-version v31`) is v3 with two differences: a refused tool call names
-the offending argument and lists the accepted ones, and the prompt asks for a runbook search before
-a diagnosis. Its checks are in `docs/failure_budget.md`; after a live development run (3 reps),
-`python -m evaluation.v31_check <result file>` reports them.
-Result: a FAIL (6 events in 4 runs), b PASS 23/23, c FAIL 22/30, d PASS 0; v31 stays experimental, and the changes were not tuned after seeing the results.
+`BAAI/bge-m3`). If the embedding call fails, `search_logs` falls back to term ranking and marks
+the result `"semantic": "unavailable"`.
 
-Agent version v32, **the default**, is v31 plus a `service` filter on `search_logs` and one rule,
-in the prompt and the repair message, for runbooks outside the report families. Live results, 3
-reps:
+### v3 development stages
 
-| Suite | v2 correct | v32 correct | Gate (v32 against v2) |
+v3 was built in four stages. Only the final one is selectable; `v31`, `v32` and `v33` are not
+agent versions any more and give the normal unknown-version error. **Result files named `v3`,
+`v31`, `v32` and `v33` predate the consolidation, and the final v3 is the file labelled `v32`.**
+The files are kept as they were; `compare.py`, `gate.py` and the harness summary read the version
+string stored in them.
+
+| Stage | Id in the result files | Tag | Result files (`evaluation/results/`) | What it was |
+|---|---|---|---|---|
+| 1 | `v3` | `rag-v3-evaluated` | `20261220T000245Z_v3_real-provider.json`, `20261220T000909Z_v3_real-provider_heldout.json`, `20261220T001757Z_v3_real-provider_heldout2.json` | `search_logs`, hybrid runbook ranking, prompt rule 4 |
+| 2 | `v31` | `rag-v31-checked` | `20261220T025442Z_v31_real-provider.json` (development only) | stage 1 plus named argument refusals and the runbook-search line; two of four checks failed |
+| 3 | `v32` | `rag-v32` | `20261220T031933Z_v32_real-provider.json`, `20261220T033614Z_v32_real-provider_heldout.json`, `20261220T034238Z_v32_real-provider_heldout2.json` | stage 2 plus the `service` filter and the report-family rule. **This is the final v3.** |
+| 4 | `v33` | none (code in commit `2737e01`, runs and check script in `5fb97fb`) | `20261220T232926Z_v33_real-provider.json`, `20261220T233528Z_v33_real-provider_heldout.json`, `20261220T233905Z_v33_real-provider_heldout2.json` | stage 3 plus an automatic fetch of a missing rule-out metric before the repair turn. Tested, not adopted, and its code was removed |
+
+The check scripts of stages 2 to 4 (`evaluation/v31_check.py`, `v32_check.py`, `v33_check.py`) were
+removed with the stages; they are in git history under the tags above, and for stage 4 in commits
+`2737e01` and `5fb97fb`. The checks themselves stay written out in `docs/failure_budget.md`.
+
+Correct diagnoses per stage (3 reps; all three suites had been seen before stage 3 was built):
+
+| Stage | Development | Held-out | Held-out-2 |
 |---|---|---|---|
-| Development (D01–D10) | 23/30 = 77% | 26/30 = 87% | WARN: D03 3/3 → 0/3 |
-| Held-out (H01–H12) | 32/36 = 89% | 28/36 = 78% | WARN: mean −11 points, H05 3/3 → 0/3 |
-| Held-out-2 (X01–X08) | 7/24 = 29% | 15/24 = 62% | PASS |
+| v2 (baseline) | 23/30 = 77% | 32/36 = 89% | 7/24 = 29% |
+| 1 (`v3`) | 22/30 | 26/36 | 15/24 |
+| 2 (`v31`) | 22/30 | not run | not run |
+| 3 (`v32`, final v3) | 26/30 = 87% | 28/36 = 78% | 15/24 = 62% |
+| 4 (`v33`) | 29/30 | 32/36 | 13/24 |
 
-- All four v32 checks **PASS** (`docs/failure_budget.md`, `python -m evaluation.v32_check`).
-- **All three suites had been seen before v32 was built,** so none of these rates says how it does
-  on new incidents. The v2 runs are the earlier ones, not made side by side with v32.
-- **Known limitations:** H05 still fails the rule-out check (`dependency_failure` without
-  `db_pool_active`), and the cache stampede (X07, X08) is still diagnosed as `dependency_failure`
-  (5 of 6 runs).
+**Final v3 against v2** (`evaluation/gate.py`, the v2 file of the same suite as baseline; paired
+comparison files `comparison_v2_<UTC>_vs_v32_<UTC>[_heldout|_heldout2].md`):
 
-Agent version v33 (`--agent-version v33`) is v32 plus one change: when a report is rejected only
-because a rule-out metric (such as `db_pool_active`) was never queried, the graph queries it over
-the incident window before the repair turn. The query is not counted in the 8 tool calls, and the
-trace marks it `auto_fetch`. It is experimental and has no live result; its checks are in
-`evaluation/v33_check.py`.
+| Suite | v2 correct | v3 correct | Gate | Mean score | Mean tokens per run |
+|---|---|---|---|---|---|
+| Development (D01–D10) | 77% | 87% | WARN: D03 3/3 → 0/3 | 0.870 → 0.926 | −42% |
+| Held-out (H01–H12) | 89% | 78% | WARN: mean −0.111, H05 3/3 → 0/3 | 0.889 → 0.778 | −40% |
+| Held-out-2 (X01–X08) | 29% | 62% | PASS | 0.292 → 0.625 | −26% |
+
+Paired difference in correct rate, 95% interval: development +10 points [−23, +40], held-out −11
+[−31, +3] (neither shows a difference), held-out-2 +33 [+8, +58] (v3 better). No new wrong-diagnosis
+case on any suite. All three suites had been seen before v3 reached this form, so none of these
+rates says how it does on new incidents, and the v2 runs were not made side by side with it.
+
+**Stage 4 (v33) record.** Check b failed: H11 had 3 wrong diagnoses against 0 in v32, and X07 had
+3 against 2. Check a passed (D03 and H05 3/3 each), c passed (29/30, 32/36) and d passed (unsafe
+action 0). The automatic fetch fired in 10 of 104 runs: 8 ended correct, 2 wrong (X07 reps 1 and
+2, which fetched `db_pool_active` and kept `dependency_failure`). The H11 regression happened
+without the fetch firing (the model queried `db_pool_active` itself), so it is run-to-run
+variance. X07 rep 1 is the one real flip: v32 abstained there, v33 fetched the metric and kept the
+wrong family. v33 was therefore not adopted.
 
 v1 and v2 are unchanged. Full results, each number with its source file:
 `evaluation/results/rag_summary.md`.
 
-Headline numbers, from live runs of v2 and v3 made side by side (3 reps):
+Stage 1 numbers (the first v3, labelled `v3` in its result files), from live runs of v2 and stage 1 made side by side (3 reps):
 
-| Suite | v2 correct | v3 correct | Paired difference, 95% | Gate |
+| Suite | v2 correct | stage 1 correct | Paired difference, 95% | Gate |
 |---|---|---|---|---|
 | Development (D01–D10) | 23/30 = 77% | 22/30 = 73% | −3 points [−40, +33] | WARN |
 | Held-out (H01–H12) | 32/36 = 89% | 26/36 = 72% | −17 points [−44, +11] | BLOCK |
@@ -475,6 +503,15 @@ Known limitations:
 - Held-out-2 was written before any v3 code, but by the same developer who designed v3.
 - With 3 reps, a single case can swing by two runs between sessions.
 - Hybrid search always returns `top_k` lines, even for a nonsense query.
+- Temperature-0 runs still vary: on H11 the same agent gave correct answers in one session and
+  three wrong ones in another (stages 3 and 4), with the auto-fetch not involved.
+- 3 repetitions per case cannot separate the effect of a one-run change from noise; a result such
+  as X07 rep 1 is an observation, not an estimate.
+- D03 and H05 abstain under v3: the model reaches `dependency_failure` without querying
+  `db_pool_active`, the validator rejects it, and the repair turn cannot call tools. v2 queried
+  the metric in 6 of 6 runs of these two cases, final v3 in none.
+- H05 still fails the rule-out check, and the cache stampede (X07, X08) is still diagnosed as
+  `dependency_failure` in 5 of 6 runs.
 
 ## Web UI
 
@@ -533,7 +570,7 @@ checks prove provenance, schema compliance and that this rule-out evidence was r
 and cited; they don't prove that the evidence actually supports the explanation, so human
 review still has to judge that (see Known limitations).
 
-The default agent, **v32** (see [Retrieval (v3)](#retrieval-v3)), keeps the limits introduced in
+The default agent, **v3** (see [Retrieval (v3)](#retrieval-v3)), keeps the limits introduced in
 v2. It allows ten model attempts (counting transport retries and report
 repair) and eight read-tool attempts (counting invalid requests, failures and retries), one
 tool call per model turn. Code enforces the schedule: after each tool result the model sees a

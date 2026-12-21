@@ -36,7 +36,7 @@ FAMILY_LINES = {
 }
 
 
-# v32: said next to the family list, and again when a report names some other family.
+# v3: said next to the family list, and again when a report names some other family.
 REFERENCE_FAMILY_RULE = ("A runbook whose family is not in this list is reference material. If it fits best, "
                          "report status inconclusive with family none.")
 FAMILY_REPAIR_ERROR = f"report.family must be one of: {', '.join(get_args(Family))}. {REFERENCE_FAMILY_RULE}"
@@ -248,8 +248,7 @@ def build_system_prompt(budget: AgentBudget | None = None) -> str:
     tools = "\n\n".join(
         f"### {t['name']}\n{t['description']}\nArguments JSON schema:\n"
         f"{json.dumps(t['parameters'], separators=(',', ':'))}"
-        for t in tool_catalog(budget.tools, hybrid=budget.retrieval == "hybrid",
-                              search_logs_service=budget.search_logs_service)
+        for t in tool_catalog(budget.tools, hybrid=budget.retrieval == "hybrid")
     )
     last_line = f"{RUNBOOK_BEFORE_DIAGNOSIS_LINE}\n" if budget.runbook_before_diagnosis else ""
     return f"""You are an incident triage investigator for the checkout-v1 topology. You investigate one
