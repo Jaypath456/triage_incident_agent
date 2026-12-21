@@ -48,7 +48,7 @@ def test_dry_run_covers_every_log_line_and_runbook_section():
     assert int(out["texts"]) == len(texts) and int(out["distinct"]) == len(set(texts))
     assert (int(out["cache hits"]), int(out["embedded"])) == (0, len(set(texts)))
     assert out["corpus sha256"] == corpus_checksum(texts)
-    assert incidents == 15 and sections == 5 * len(load_runbooks())
+    assert incidents == 21 and sections == 5 * len(load_runbooks())
 
 
 def test_dry_run_with_a_cache_file_resumes_from_it(tmp_path):

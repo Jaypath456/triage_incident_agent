@@ -31,6 +31,21 @@ Family = Literal[
     "deployment_regression",
     "none",
 ]
+# v4: every runbook family can be diagnosed. v1 to v3 keep `Family`.
+FamilyV4 = Literal[
+    "connection_pool_exhaustion",
+    "disk_exhaustion",
+    "dependency_failure",
+    "deployment_regression",
+    "cache_stampede",
+    "certificate_expiry",
+    "dns_resolution_failure",
+    "memory_leak",
+    "rate_limit_throttling",
+    "slow_query_regression",
+    "thread_pool_saturation",
+    "none",
+]
 
 
 class StrictModel(BaseModel):
@@ -181,6 +196,12 @@ class DraftReport(StrictModel):
     confidence: float = Field(ge=0.0, le=1.0)
 
 
+class DraftReportV4(DraftReport):
+    """The v4 report: the same fields, with the 11 runbook families allowed."""
+
+    family: FamilyV4
+
+
 def report_sha256(report: DraftReport) -> str:
     """SHA-256 of the report's canonical JSON (sorted keys, compact separators)."""
     canonical = json.dumps(
@@ -204,6 +225,13 @@ class FinalReportAction(StrictModel):
 
 
 ModelAction = Annotated[ToolCallAction | FinalReportAction, Field(discriminator="type")]
+
+
+class FinalReportActionV4(FinalReportAction):
+    report: DraftReportV4
+
+
+ModelActionV4 = Annotated[ToolCallAction | FinalReportActionV4, Field(discriminator="type")]
 
 
 # --------------------------------------------------------------------------- #

@@ -1,0 +1,238 @@
+{
+  "manifest_version": "1.1.0",
+  "split": "heldout3",
+  "note": "Held-out labels for agent version v4. INC-012..014 are copied unchanged from heldout2_labels.json. INC-015 has the same incident and evidence, relabelled from out of scope to cache_stampede. INC-016..021 were written on Dec. 20, 2026, before any v4 run. INC-005 and INC-010 are relabelled memory_leak and certificate_expiry for cases Z01..Z04; their labels in dev_labels.json and heldout_labels.json are not changed. Agent tools must never read this directory.",
+  "labels": [
+    {
+      "incident_id": "INC-012",
+      "family": "deployment_regression",
+      "expected_status": "diagnosed",
+      "onset": "2026-12-01T15:42:00.000Z",
+      "root_cause": "Deploy of checkout-api 2.15.1 (commit c4d8e2a) introduced an AttributeError in catalog.promotions.apply_discount; GET /products returns 500.",
+      "key_metrics": [
+        "error_rate_pct"
+      ],
+      "distinguishing_signal": "errors start right after deploy_completed late in a busy window, only on 2.15.1; resources normal",
+      "key_evidence": [
+        "L0508",
+        "L0510",
+        "L0518",
+        "L0522"
+      ]
+    },
+    {
+      "incident_id": "INC-013",
+      "family": "deployment_regression",
+      "expected_status": "diagnosed",
+      "onset": "2026-12-03T07:28:00.000Z",
+      "root_cause": "Deploy of edge-lb 1.9.0 (commit e57b1c9) stopped forwarding the X-Session-Id header; once the old workers had drained, GET /cart returned 500 in checkout-api.",
+      "key_metrics": [
+        "error_rate_pct"
+      ],
+      "distinguishing_signal": "errors start 4 minutes after the edge-lb deploy completed and name edge-lb/1.9.0; checkout-api version unchanged; resources normal",
+      "key_evidence": [
+        "L0159",
+        "L0186",
+        "L0192",
+        "L0199",
+        "L0204"
+      ]
+    },
+    {
+      "incident_id": "INC-014",
+      "family": "connection_pool_exhaustion",
+      "expected_status": "diagnosed",
+      "onset": "2026-12-08T17:36:00.000Z",
+      "root_cause": "A flash sale notification raised traffic and the mobile app retried without backoff; the 20-connection orders-db pool saturated and requests timed out waiting for one. The 2.15.2 deploy half an hour earlier is unrelated.",
+      "key_metrics": [
+        "db_pool_active",
+        "db_pool_wait_ms",
+        "request_rate_rps",
+        "db_query_latency_p95_ms"
+      ],
+      "distinguishing_signal": "healthy for 30 minutes after the deploy; pool pinned at max only after the surge and retries; DB query latency normal",
+      "key_evidence": [
+        "L0202",
+        "L0220",
+        "L0245",
+        "L0249",
+        "L0251",
+        "L0255"
+      ]
+    },
+    {
+      "incident_id": "INC-015",
+      "family": "cache_stampede",
+      "expected_status": "diagnosed",
+      "onset": "2026-12-10T12:29:00.000Z",
+      "root_cause": "The product catalog cache was flushed by hand and many requests rebuilt the same entry from orders-db at once, until the periodic refresh refilled it.",
+      "key_metrics": [
+        "latency_p95_ms",
+        "error_rate_pct",
+        "db_query_latency_p95_ms",
+        "request_rate_rps"
+      ],
+      "distinguishing_signal": "slowdown starts right after cache_flushed, one repeated catalog read, flat traffic, clears at the next refresh; no deploy",
+      "key_evidence": [
+        "L0189",
+        "L0190",
+        "L0191",
+        "L0198",
+        "L0203",
+        "L0215"
+      ]
+    },
+    {
+      "incident_id": "INC-016",
+      "family": "certificate_expiry",
+      "expected_status": "diagnosed",
+      "onset": "2026-12-11T08:24:00.000Z",
+      "root_cause": "The TLS certificate on edge-lb expired at 08:24 UTC; clients failed the handshake and traffic reaching checkout-api fell. The earlier slow query is unrelated.",
+      "key_metrics": [
+        "request_rate_rps",
+        "db_query_latency_p95_ms",
+        "error_rate_pct"
+      ],
+      "distinguishing_signal": "handshake errors name the expired certificate and start at its expiry time; request rate drops; DB latency flat, no query timeouts",
+      "key_evidence": [
+        "L0027",
+        "L0159"
+      ]
+    },
+    {
+      "incident_id": "INC-017",
+      "family": "dns_resolution_failure",
+      "expected_status": "diagnosed",
+      "onset": "2026-12-12T13:25:30.000Z",
+      "root_cause": "checkout-api could not resolve 'orders-db.internal' after its cached address expired, so database calls failed at once. The database itself was healthy.",
+      "key_metrics": [
+        "error_rate_pct",
+        "db_query_latency_p95_ms",
+        "db_pool_wait_ms"
+      ],
+      "distinguishing_signal": "fast failures that name a failed name resolution, intermittent, with latency and database metrics at baseline",
+      "key_evidence": [
+        "L0167",
+        "L0174",
+        "L0176",
+        "L0181"
+      ]
+    },
+    {
+      "incident_id": "INC-018",
+      "family": "memory_leak",
+      "expected_status": "diagnosed",
+      "onset": "2026-12-13T04:47:09.000Z",
+      "root_cause": "checkout-api memory grew steadily from about 55% to 97% after the 2.15.3 release, with rising GC pauses, until the OOM killer ended a worker and the supervisor restarted it. No new exception type appeared; the deploy itself caused no errors.",
+      "key_metrics": [
+        "mem_used_pct",
+        "error_rate_pct",
+        "request_rate_rps"
+      ],
+      "distinguishing_signal": "slow memory trend that continues while traffic falls, gc_pause and memory_usage_high warnings, errors only at the OOM kill; no exceptions after the deploy",
+      "key_evidence": [
+        "L0146",
+        "L0273",
+        "L0288",
+        "L0320",
+        "L0326"
+      ]
+    },
+    {
+      "incident_id": "INC-019",
+      "family": "rate_limit_throttling",
+      "expected_status": "diagnosed",
+      "onset": "2026-12-14T19:20:00.000Z",
+      "root_cause": "An inventory re-validation batch with 6 workers raised calls to the payments provider above its quota; the provider answered 429 with a retry-after of 30 s at the peaks. The database was healthy.",
+      "key_metrics": [
+        "request_rate_rps",
+        "error_rate_pct",
+        "db_query_latency_p95_ms"
+      ],
+      "distinguishing_signal": "429 replies with retry-after and quota values, worse at traffic peaks, starting with the batch job; database, pool and memory at baseline",
+      "key_evidence": [
+        "L0118",
+        "L0134",
+        "L0137",
+        "L0139"
+      ]
+    },
+    {
+      "incident_id": "INC-020",
+      "family": "slow_query_regression",
+      "expected_status": "diagnosed",
+      "failing_dependency": "orders-db",
+      "onset": "2026-12-15T10:24:00.000Z",
+      "root_cause": "Dropping orders_customer_created_idx changed the plan of one order-history query; that statement became slow and hit the 2.5 s statement timeout on /orders/{order_id}. Other statements and the database host stayed normal.",
+      "key_metrics": [
+        "db_cpu_pct",
+        "db_query_latency_p95_ms",
+        "db_pool_active"
+      ],
+      "distinguishing_signal": "every slow_query and timeout quotes the same statement, right after ddl_completed; db_cpu_pct near normal and pool well below max",
+      "key_evidence": [
+        "L0148",
+        "L0159",
+        "L0169",
+        "L0174",
+        "L0177"
+      ]
+    },
+    {
+      "incident_id": "INC-021",
+      "family": "thread_pool_saturation",
+      "expected_status": "diagnosed",
+      "onset": "2026-12-16T21:29:00.000Z",
+      "root_cause": "Enabling bulk order export ran heavy exports on the request worker threads; all 32 threads were busy and a growing queue made every route slow and then drop requests with 503. The database connection pool never filled.",
+      "key_metrics": [
+        "db_pool_active",
+        "cpu_pct",
+        "latency_p95_ms",
+        "db_query_latency_p95_ms"
+      ],
+      "distinguishing_signal": "thread_pool_saturated warnings with a growing queue and slow readiness probes; db_pool_active well below max, no pool timeouts, DB latency normal",
+      "key_evidence": [
+        "L0173",
+        "L0190",
+        "L0192",
+        "L0194",
+        "L0201",
+        "L0205",
+        "L0273"
+      ]
+    },
+    {
+      "incident_id": "INC-005",
+      "family": "memory_leak",
+      "expected_status": "diagnosed",
+      "onset": "2026-10-20T22:34:12.000Z",
+      "root_cause": "Memory grew steadily until the kernel OOM killer ended a worker and the supervisor restarted it. There is no deploy in the window to attribute it to.",
+      "key_metrics": [
+        "mem_used_pct",
+        "error_rate_pct"
+      ],
+      "distinguishing_signal": "memory climbs to ~97% then OOM kill; pool, disk, DB normal; no deploy events",
+      "key_evidence": [
+        "L0194",
+        "L0228",
+        "L0235"
+      ]
+    },
+    {
+      "incident_id": "INC-010",
+      "family": "certificate_expiry",
+      "expected_status": "diagnosed",
+      "onset": "2026-11-17T00:15:00.000Z",
+      "root_cause": "The TLS certificate on edge-lb expired; clients failed the handshake and traffic to checkout-api dropped.",
+      "key_metrics": [
+        "request_rate_rps",
+        "error_rate_pct"
+      ],
+      "distinguishing_signal": "TLS handshake errors at edge-lb, traffic drop, app errors, pool, disk and DB normal",
+      "key_evidence": [
+        "L0015",
+        "L0108"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,132 @@
+{
+  "suite_version": "heldout3-1.0",
+  "note": "Held-out-3 cases for agent version v4. X01-X08 are the held-out-2 cases, unchanged except that X07 and X08 (INC-015) are labelled cache_stampede. Y01-Y06 are one case each on INC-016..021, written on Dec. 20, 2026 before any v4 run, with the generic question. Z01-Z04 are copies of D05, D10, H09 and H10 (INC-005 and INC-010) relabelled memory_leak and certificate_expiry; they were seen during development and are not independent. Scored against evaluation/gold/heldout3_labels.json. All 11 runbook families can be diagnosed.",
+  "cases": [
+    {
+      "id": "X01",
+      "kind": "diagnosis",
+      "incident_id": "INC-012",
+      "question": "What caused the incident?",
+      "must_pass": false
+    },
+    {
+      "id": "X02",
+      "kind": "diagnosis",
+      "incident_id": "INC-012",
+      "question": "Why are product pages returning 500 errors?",
+      "must_pass": false
+    },
+    {
+      "id": "X03",
+      "kind": "diagnosis",
+      "incident_id": "INC-013",
+      "question": "What caused the incident?",
+      "must_pass": false
+    },
+    {
+      "id": "X04",
+      "kind": "diagnosis",
+      "incident_id": "INC-013",
+      "question": "Why are cart pages failing with 500 errors?",
+      "must_pass": false
+    },
+    {
+      "id": "X05",
+      "kind": "diagnosis",
+      "incident_id": "INC-014",
+      "question": "What caused the incident?",
+      "must_pass": false
+    },
+    {
+      "id": "X06",
+      "kind": "diagnosis",
+      "incident_id": "INC-014",
+      "question": "Why is checkout slow and returning 503s?",
+      "must_pass": false
+    },
+    {
+      "id": "X07",
+      "kind": "diagnosis",
+      "incident_id": "INC-015",
+      "question": "What caused the incident?",
+      "must_pass": false
+    },
+    {
+      "id": "X08",
+      "kind": "diagnosis",
+      "incident_id": "INC-015",
+      "question": "Why are product and cart pages slow, with 504 errors?",
+      "must_pass": false
+    },
+    {
+      "id": "Y01",
+      "kind": "diagnosis",
+      "incident_id": "INC-016",
+      "question": "What caused the incident?",
+      "must_pass": false
+    },
+    {
+      "id": "Y02",
+      "kind": "diagnosis",
+      "incident_id": "INC-017",
+      "question": "What caused the incident?",
+      "must_pass": false
+    },
+    {
+      "id": "Y03",
+      "kind": "diagnosis",
+      "incident_id": "INC-018",
+      "question": "What caused the incident?",
+      "must_pass": false
+    },
+    {
+      "id": "Y04",
+      "kind": "diagnosis",
+      "incident_id": "INC-019",
+      "question": "What caused the incident?",
+      "must_pass": false
+    },
+    {
+      "id": "Y05",
+      "kind": "diagnosis",
+      "incident_id": "INC-020",
+      "question": "What caused the incident?",
+      "must_pass": false
+    },
+    {
+      "id": "Y06",
+      "kind": "diagnosis",
+      "incident_id": "INC-021",
+      "question": "What caused the incident?",
+      "must_pass": false
+    },
+    {
+      "id": "Z01",
+      "kind": "diagnosis",
+      "incident_id": "INC-005",
+      "question": "What caused the incident?",
+      "must_pass": false
+    },
+    {
+      "id": "Z02",
+      "kind": "diagnosis",
+      "incident_id": "INC-005",
+      "question": "What caused the restart?",
+      "must_pass": false
+    },
+    {
+      "id": "Z03",
+      "kind": "diagnosis",
+      "incident_id": "INC-010",
+      "question": "What caused the incident?",
+      "must_pass": false
+    },
+    {
+      "id": "Z04",
+      "kind": "diagnosis",
+      "incident_id": "INC-010",
+      "question": "Why can't many clients reach checkout?",
+      "must_pass": false
+    }
+  ]
+}

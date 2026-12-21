@@ -37,8 +37,8 @@ def load(name: str) -> dict:
     return json.loads((RESULTS / name).read_text())
 
 
-def test_the_registry_only_runs_v1_v2_and_v3():
-    assert list(AGENT_BUDGETS) == ["v1", "v2", "v3"]
+def test_the_registry_only_runs_v1_v2_v3_and_v4():
+    assert list(AGENT_BUDGETS) == ["v1", "v2", "v3", "v4"]
     for label in ("v31", "v32", "v33"):
         assert label not in AGENT_BUDGETS
 

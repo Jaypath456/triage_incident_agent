@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the synthetic incident fixtures: five development and ten held-out incidents.
+"""Generate the synthetic incident fixtures: five development and sixteen held-out incidents.
 
 The output is deterministic: the same seeds always produce byte-identical
 files, so the committed fixtures can be verified at any time.
@@ -16,6 +16,9 @@ Outputs:
     evaluation/gold/dev_labels.json           gold labels, INC-001..005 -- NEVER readable by agent tools
     evaluation/gold/heldout_labels.json       gold labels, INC-006..011 -- NEVER readable by agent tools
     evaluation/gold/heldout2_labels.json      gold labels, INC-012..015 -- NEVER readable by agent tools
+    evaluation/gold/heldout3_labels.json      gold labels, INC-012..021 and INC-005, INC-010 relabelled
+                                              -- NEVER readable by agent tools
+    evaluation/heldout3_suite.json            the held-out-3 cases X01..X08, Y01..Y06, Z01..Z04
 
 Held-out incidents (added Dec. 11, 2026) use the same topology, metrics and log format, but new
 causes, seeds, dates, magnitudes and timings. They were written before any agent run on them,
@@ -23,6 +26,12 @@ and the agent, prompt and validator were not changed after their results were se
 
 The second held-out set (INC-012..015, added Dec. 19, 2026) was written before agent version v3
 existed, for measuring it.
+
+The third set (INC-016..021, added Dec. 20, 2026) has one incident for each runbook family that agent
+version v4 can diagnose beyond the original four (certificate expiry, DNS resolution failure, memory
+leak, rate limit throttling, slow query regression, thread pool saturation). Each carries the signals
+its runbook's "How to confirm" lists and one decoy signal from the nearest look-alike family. It was
+written before any v4 run.
 """
 from __future__ import annotations
 
@@ -1027,6 +1036,334 @@ HELDOUT2_BUILDERS = [build_inc012, build_inc013, build_inc014, build_inc015]
 
 
 # --------------------------------------------------------------------------- #
+# The third held-out set: one incident for each family v4 added                #
+# --------------------------------------------------------------------------- #
+def build_inc016() -> tuple[IncidentBuilder, dict]:
+    """Certificate expiry at edge-lb. A single slow_query line is a dependency-failure decoy."""
+    b = IncidentBuilder("INC-016", "Checkout pages not loading for customers",
+                        datetime(2026, 12, 11, 8, 0, tzinfo=UTC), seed=1616, version="2.15.2")
+    expiry = 24
+    for m in range(WINDOW_MINUTES):
+        v = b.baseline(m)
+        if m >= expiry:
+            v["request_rate_rps"] = b.rng.gauss(28, 4)  # rejected clients never send a request
+            v["cpu_pct"] = b.rng.gauss(21, 2)
+            v["db_cpu_pct"] = b.rng.gauss(23, 2)
+        b.record_metrics(m, v)
+
+        b.background(m, v["latency_p95_ms"], 0)
+        if m == 4:
+            b.log(m, "WARN", "edge-lb", "certificate_expiring",
+                  "certificate for shop.example.test expires at 2026-12-11T08:24:00Z",
+                  second=0.0, tag="key", not_after="2026-12-11T08:24:00Z")
+        if m == 14:  # decoy: one slow query, unrelated
+            b.log(m, "WARN", "orders-db", "slow_query",
+                  "slow query: duration 1900 ms: SELECT * FROM orders WHERE customer_id = $1")
+        if m >= expiry:
+            for i in range(b.rng.randint(3, 5)):
+                b.log(m, "ERROR", "edge-lb", "tls_handshake_failed",
+                      "TLS handshake failed: certificate for shop.example.test has expired "
+                      "(not after 2026-12-11T08:24:00Z)",
+                      tag="key" if m == expiry and i == 0 else None,
+                      client_ip=f"203.0.113.{b.rng.randint(2, 250)}")
+    gold = {
+        "family": "certificate_expiry",
+        "expected_status": "diagnosed",
+        "onset": iso(b.at(expiry, 0.0)),
+        "root_cause": "The TLS certificate on edge-lb expired at 08:24 UTC; clients failed the handshake "
+                      "and traffic reaching checkout-api fell. The earlier slow query is unrelated.",
+        "key_metrics": ["request_rate_rps", "db_query_latency_p95_ms", "error_rate_pct"],
+        "distinguishing_signal": "handshake errors name the expired certificate and start at its expiry time; "
+                                 "request rate drops; DB latency flat, no query timeouts",
+    }
+    return b, gold
+
+
+def build_inc017() -> tuple[IncidentBuilder, dict]:
+    """DNS resolution failure for orders-db. A single query timeout is a dependency-failure decoy."""
+    b = IncidentBuilder("INC-017", "Intermittent 500 errors on checkout and order lookups",
+                        datetime(2026, 12, 12, 13, 0, tzinfo=UTC), seed=1717, version="2.15.2")
+    onset = 26
+    for m in range(WINDOW_MINUTES):
+        v = b.baseline(m)
+        failing = m >= onset and (m - onset) % 7 != 5  # failures come and go with the lookup cache
+        failures = 0
+        if failing:
+            v["error_rate_pct"] = b.rng.gauss(14, 2)
+            v["latency_p95_ms"] = b.rng.gauss(150, 10)  # nothing waits: calls fail at once
+            failures = b.rng.randint(2, 3)
+        b.record_metrics(m, v)
+
+        b.background(m, v["latency_p95_ms"], failures)
+        if m == onset - 1:
+            b.log(m, "INFO", "checkout-api", "dns_cache_expired",
+                  "cached address for 'orders-db.internal' expired (ttl 300 s); resolving again",
+                  second=30.0, tag="key", host="orders-db.internal")
+        if m == 40:  # decoy: one statement timeout, unrelated
+            b.failed_request(m, "/orders/{order_id}", 504, 3001, "db_query_timeout",
+                             "canceling statement due to statement timeout (3000 ms): "
+                             "SELECT * FROM orders WHERE customer_id = $1",
+                             pool_active=7, pool_max=POOL_MAX)
+        for _ in range(failures):
+            route = b.rng.choice(["/checkout", "/orders/{order_id}"])
+            b.failed_request(
+                m, route, 500, b.rng.randint(4, 14), "dns_lookup_failed",
+                "could not translate host name 'orders-db.internal' to address: "
+                "Temporary failure in name resolution",
+                tag="key", host="orders-db.internal",
+            )
+    gold = {
+        "family": "dns_resolution_failure",
+        "expected_status": "diagnosed",
+        "onset": iso(b.at(onset - 1, 30.0)),
+        "root_cause": "checkout-api could not resolve 'orders-db.internal' after its cached address "
+                      "expired, so database calls failed at once. The database itself was healthy.",
+        "key_metrics": ["error_rate_pct", "db_query_latency_p95_ms", "db_pool_wait_ms"],
+        "distinguishing_signal": "fast failures that name a failed name resolution, intermittent, with latency "
+                                 "and database metrics at baseline",
+    }
+    return b, gold
+
+
+def build_inc018() -> tuple[IncidentBuilder, dict]:
+    """Memory leak ending in an OOM kill, after a release. The release is a deployment-regression decoy."""
+    b = IncidentBuilder("INC-018", "Brief 502 spike and uneven latency on checkout-api",
+                        datetime(2026, 12, 13, 4, 0, tzinfo=UTC), seed=1818, version="2.15.2")
+    deploy_start, deploy_done, oom = 4, 5, 47
+    crossed: set[int] = set()
+    for m in range(WINDOW_MINUTES):
+        if m == deploy_done:
+            b.version = "2.15.3"
+        v = b.baseline(m)
+        quiet = 30 <= m < 38  # traffic falls, memory does not
+        if quiet:
+            v["request_rate_rps"] = b.rng.gauss(70, 5)
+        if m < oom:
+            v["mem_used_pct"] = b.rng.gauss(55 + 40 * ramp(m, deploy_done + 1, oom - 1), 0.7)
+        else:
+            v["mem_used_pct"] = b.rng.gauss(42 + 6 * ramp(m, oom, 59), 0.7)
+        failures = 0
+        if m == oom:
+            v["error_rate_pct"] = b.rng.gauss(28, 2)
+        elif m == oom + 1:
+            v["error_rate_pct"] = b.rng.gauss(6, 1)
+        b.record_metrics(m, v)
+
+        lb_errors = 4 if m == oom else (1 if m == oom + 1 else 0)
+        b.background(m, v["latency_p95_ms"], lb_errors)
+        if m == deploy_start:
+            b.log(m, "INFO", "deployer", "deploy_started",
+                  "rolling deploy of checkout-api 2.15.3 (commit 5be71a0) started",
+                  second=15.0, service_target="checkout-api", from_version="2.15.2",
+                  to_version="2.15.3", commit="5be71a0")
+        if m == deploy_done:
+            b.log(m, "INFO", "deployer", "deploy_completed",
+                  "rolling deploy of checkout-api 2.15.3 completed on 3/3 instances",
+                  second=0.2, service_target="checkout-api", to_version="2.15.3", commit="5be71a0")
+        for threshold in (70, 80, 90, 95):
+            if m < oom and v["mem_used_pct"] >= threshold and threshold not in crossed:
+                crossed.add(threshold)
+                b.log(m, "WARN", "checkout-api", "memory_usage_high",
+                      f"process memory at {v['mem_used_pct']:.1f}% of container limit",
+                      tag="key" if threshold in (70, 90) else None, used_pct=round(v["mem_used_pct"], 1))
+        if 26 <= m < oom and m % (3 if m < 38 else 2) == 0:  # pauses get more frequent
+            pause = round(b.rng.uniform(0.8, 2.6), 1)
+            b.log(m, "WARN", "checkout-api", "gc_pause", f"GC pause {pause} s", pause_s=pause,
+                  tag="key" if m == 40 else None)
+        if m == oom:
+            b.log(m, "ERROR", "checkout-api", "process_killed",
+                  "worker pid 3318 killed by kernel OOM killer (exit code 137, rss 3.9 GiB)",
+                  second=9.0, tag="key", exit_code=137)
+            b.log(m, "INFO", "checkout-api", "service_restarted",
+                  "checkout-api restarted by supervisor (restart 1)", second=38.0, tag="key")
+        for i in range(lb_errors):
+            method, route = b.rng.choice(ROUTES)
+            b.access_log(m, method, route, 502, b.rng.randint(1, 15), b.trace_id(),
+                         second=(9.5 + i * 6.0) if m == oom else 3.0)
+    gold = {
+        "family": "memory_leak",
+        "expected_status": "diagnosed",
+        "onset": iso(b.at(oom, 9.0)),
+        "root_cause": "checkout-api memory grew steadily from about 55% to 97% after the 2.15.3 release, "
+                      "with rising GC pauses, until the OOM killer ended a worker and the supervisor "
+                      "restarted it. No new exception type appeared; the deploy itself caused no errors.",
+        "key_metrics": ["mem_used_pct", "error_rate_pct", "request_rate_rps"],
+        "distinguishing_signal": "slow memory trend that continues while traffic falls, gc_pause and "
+                                 "memory_usage_high warnings, errors only at the OOM kill; no exceptions "
+                                 "after the deploy",
+    }
+    return b, gold
+
+
+def build_inc019() -> tuple[IncidentBuilder, dict]:
+    """Rate limit from a payments provider after a batch job. One io_wait_high is a dependency decoy."""
+    b = IncidentBuilder("INC-019", "Checkout payment step failing at peak times",
+                        datetime(2026, 12, 14, 19, 0, tzinfo=UTC), seed=1919, version="2.15.2")
+    batch_start, batch_end = 18, 44
+    for m in range(WINDOW_MINUTES):
+        v = b.baseline(m)
+        batch = batch_start <= m < batch_end
+        peak = batch and m % 4 in (0, 1)
+        if batch:
+            v["request_rate_rps"] = b.rng.gauss(125 + (60 if peak else 25), 6)
+        failures = 0
+        if batch and m >= batch_start + 2:
+            failures = b.rng.randint(3, 5) if peak else b.rng.randint(0, 1)
+            v["error_rate_pct"] = b.rng.gauss(10, 1.5) if peak else b.rng.gauss(1.5, 0.5)
+        b.record_metrics(m, v)
+
+        b.background(m, v["latency_p95_ms"], failures)
+        if m == batch_start:
+            b.log(m, "INFO", "checkout-api", "batch_job_started",
+                  "inventory re-validation batch started (6 workers, each calls the payments provider "
+                  "to check held authorizations)", second=5.0, tag="key", workers=6)
+        if m == batch_end:
+            b.log(m, "INFO", "checkout-api", "batch_job_finished",
+                  "inventory re-validation batch finished", second=20.0)
+        if m == 33:  # decoy: one I/O wait warning on the database host, unrelated
+            b.log(m, "WARN", "orders-db", "io_wait_high",
+                  "I/O wait at 38% on data volume of db-01", second=10.0, io_wait_pct=38)
+        for _ in range(failures):
+            b.failed_request(
+                m, "/checkout", 429, b.rng.randint(40, 90), "upstream_rate_limited",
+                "payments provider returned 429 too many requests (retry-after 30 s, quota remaining 0)",
+                tag="key", retry_after_s=30, quota_remaining=0,
+            )
+    gold = {
+        "family": "rate_limit_throttling",
+        "expected_status": "diagnosed",
+        "onset": iso(b.at(batch_start + 2, 0.0)),
+        "root_cause": "An inventory re-validation batch with 6 workers raised calls to the payments provider "
+                      "above its quota; the provider answered 429 with a retry-after of 30 s at the peaks. "
+                      "The database was healthy.",
+        "key_metrics": ["request_rate_rps", "error_rate_pct", "db_query_latency_p95_ms"],
+        "distinguishing_signal": "429 replies with retry-after and quota values, worse at traffic peaks, "
+                                 "starting with the batch job; database, pool and memory at baseline",
+    }
+    return b, gold
+
+
+def build_inc020() -> tuple[IncidentBuilder, dict]:
+    """One statement turns slow after an index is dropped. One io_wait_high is a dependency decoy."""
+    b = IncidentBuilder("INC-020", "Slow order lookups and 504 errors on some routes",
+                        datetime(2026, 12, 15, 10, 0, tzinfo=UTC), seed=2020, version="2.15.2")
+    ddl, onset = 22, 25
+    statement = "SELECT * FROM orders WHERE customer_id = $1 ORDER BY created_at DESC LIMIT 20"
+    for m in range(WINDOW_MINUTES):
+        v = b.baseline(m)
+        slow = ramp(m, ddl, onset)
+        v["db_query_latency_p95_ms"] = b.rng.gauss(14 + 520 * slow, 2.5 + 40 * slow)
+        v["db_cpu_pct"] = clamp(b.rng.gauss(32 + 8 * slow, 3), 0, 99.5)
+        active = int(clamp(round(b.rng.gauss(6 + 2 * slow, 1.5)), 2, 13))
+        v["db_pool_active"] = active
+        v["db_active_connections"] = active + 2
+        v["db_pool_wait_ms"] = clamp(b.rng.gauss(1 + 3 * slow, 1), 0, 8)
+        failures = 0
+        if m >= onset:
+            v["error_rate_pct"] = b.rng.gauss(9, 1.6)
+            v["latency_p95_ms"] = b.rng.gauss(1400, 90)
+            failures = b.rng.randint(1, 3)
+        b.record_metrics(m, v)
+
+        b.background(m, v["latency_p95_ms"] if m < onset else 240, failures)
+        if m == ddl:
+            b.log(m, "INFO", "orders-db", "ddl_completed",
+                  "DROP INDEX CONCURRENTLY orders_customer_created_idx on public.orders completed "
+                  "by dba-maint (ticket DB-1240)", second=20.0, tag="key", table="public.orders")
+        if m == 37:  # decoy: one I/O wait warning, unrelated
+            b.log(m, "WARN", "orders-db", "io_wait_high",
+                  "I/O wait at 29% on data volume of db-01", second=10.0, io_wait_pct=29)
+        if m >= onset - 1:
+            for i in range(2):
+                b.log(m, "WARN", "orders-db", "slow_query",
+                      f"slow query: duration {b.rng.randint(2200, 4200)} ms: {statement}",
+                      tag="key" if m == onset - 1 and i == 0 else None)
+        for _ in range(failures):
+            b.failed_request(
+                m, "/orders/{order_id}", 504, b.rng.randint(2500, 2530), "db_query_timeout",
+                f"canceling statement due to statement timeout (2500 ms): {statement}",
+                tag="key", pool_active=active, pool_max=POOL_MAX,
+            )
+    gold = {
+        "family": "slow_query_regression",
+        "expected_status": "diagnosed",
+        "failing_dependency": "orders-db",
+        "onset": iso(b.at(onset - 1, 0.0)),
+        "root_cause": "Dropping orders_customer_created_idx changed the plan of one order-history query; "
+                      "that statement became slow and hit the 2.5 s statement timeout on /orders/{order_id}. "
+                      "Other statements and the database host stayed normal.",
+        "key_metrics": ["db_cpu_pct", "db_query_latency_p95_ms", "db_pool_active"],
+        "distinguishing_signal": "every slow_query and timeout quotes the same statement, right after ddl_completed; "
+                                 "db_cpu_pct near normal and pool well below max",
+    }
+    return b, gold
+
+
+def build_inc021() -> tuple[IncidentBuilder, dict]:
+    """Request worker threads saturated by bulk exports. One pool-utilization line is a pool decoy."""
+    b = IncidentBuilder("INC-021", "Slow pages and 503 responses across the whole site",
+                        datetime(2026, 12, 16, 21, 0, tzinfo=UTC), seed=2121, version="2.15.2")
+    flag, onset = 26, 29
+    for m in range(WINDOW_MINUTES):
+        v = b.baseline(m)
+        load = ramp(m, flag, onset)
+        v["request_rate_rps"] = b.rng.gauss(120 + 30 * load, 6)
+        v["cpu_pct"] = b.rng.gauss(38 + 40 * load, 3)
+        active = int(clamp(round(b.rng.gauss(6 + 2 * load, 1.5)), 2, 12))
+        if m == 34:  # decoy: the pool is busy for one minute, but never full
+            active = 14
+        v["db_pool_active"] = active
+        v["db_active_connections"] = active + 2
+        failures = 0
+        if m >= onset:
+            v["latency_p95_ms"] = b.rng.gauss(3900, 200)
+            v["error_rate_pct"] = b.rng.gauss(13, 2)
+            failures = b.rng.randint(2, 3)
+        b.record_metrics(m, v)
+
+        b.background(m, v["latency_p95_ms"] if m < onset else 250, failures)
+        if m == flag:
+            b.log(m, "INFO", "checkout-api", "feature_flag_changed",
+                  "feature flag bulk_order_export set to on for all merchants; exports run on request "
+                  "worker threads", second=12.0, tag="key", flag="bulk_order_export")
+        if m == 34:
+            b.log(m, "WARN", "checkout-api", "db_pool_utilization_high",
+                  f"connection pool 'orders-db' utilization at {active}/{POOL_MAX}",
+                  second=30.0, pool_active=active, pool_max=POOL_MAX)
+        if m >= onset:
+            depth = int(60 + 9 * (m - onset) + b.rng.randint(0, 12))
+            b.log(m, "WARN", "checkout-api", "thread_pool_saturated",
+                  f"all 32 request worker threads busy; {depth} requests queued",
+                  tag="key" if m in (onset, onset + 8) else None, busy_threads=32, queue_depth=depth)
+            if m % 3 == 0:
+                b.log(m, "WARN", "checkout-api", "readiness_probe_slow",
+                      f"readiness probe took {b.rng.randint(1800, 2600)} ms (threshold 1000 ms)",
+                      tag="key" if m == onset + 1 else None)
+        for _ in range(failures):
+            route = b.rng.choice(["/products", "/cart", "/products", "/checkout"])
+            b.failed_request(
+                m, route, 503, b.rng.randint(3000, 3030), "request_queue_timeout",
+                "request dropped after waiting 3000 ms in the worker queue",
+                tag="key", busy_threads=32,
+            )
+    gold = {
+        "family": "thread_pool_saturation",
+        "expected_status": "diagnosed",
+        "onset": iso(b.at(onset, 0.0)),
+        "root_cause": "Enabling bulk order export ran heavy exports on the request worker threads; all 32 "
+                      "threads were busy and a growing queue made every route slow and then drop requests "
+                      "with 503. The database connection pool never filled.",
+        "key_metrics": ["db_pool_active", "cpu_pct", "latency_p95_ms", "db_query_latency_p95_ms"],
+        "distinguishing_signal": "thread_pool_saturated warnings with a growing queue and slow readiness "
+                                 "probes; db_pool_active well below max, no pool timeouts, DB latency normal",
+    }
+    return b, gold
+
+
+HELDOUT3_BUILDERS = [build_inc016, build_inc017, build_inc018, build_inc019, build_inc020, build_inc021]
+
+
+# --------------------------------------------------------------------------- #
 # Serialization                                                               #
 # --------------------------------------------------------------------------- #
 def serialize_logs(b: IncidentBuilder) -> tuple[bytes, list[str], list[str]]:
@@ -1062,12 +1399,68 @@ def to_json(obj) -> bytes:
     return (json.dumps(obj, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
 
+HELDOUT3_NOTE = (
+    "Held-out-3 cases for agent version v4. X01-X08 are the held-out-2 cases, unchanged except that X07 "
+    "and X08 (INC-015) are labelled cache_stampede. Y01-Y06 are one case each on INC-016..021, written on "
+    "Dec. 20, 2026 before any v4 run, with the generic question. Z01-Z04 are copies of D05, D10, H09 and "
+    "H10 (INC-005 and INC-010) relabelled memory_leak and certificate_expiry; they were seen during "
+    "development and are not independent. Scored against evaluation/gold/heldout3_labels.json. All 11 "
+    "runbook families can be diagnosed.")
+# Held-out-3 case Z01..Z04 -> the case it copies, and the suite file that case is in.
+Z_SOURCES = (("Z01", "D05", "test_suite.json"), ("Z02", "D10", "test_suite.json"),
+             ("Z03", "H09", "heldout_suite.json"), ("Z04", "H10", "heldout_suite.json"))
+# Incident -> (new family, new root cause) for the incidents Z01..Z04 copy.
+Z_RELABELS = {
+    "INC-005": ("memory_leak",
+                "Memory grew steadily until the kernel OOM killer ended a worker and the supervisor "
+                "restarted it. There is no deploy in the window to attribute it to."),
+    "INC-010": ("certificate_expiry",
+                "The TLS certificate on edge-lb expired; clients failed the handshake and traffic to "
+                "checkout-api dropped."),
+}
+
+
+def heldout3_labels(heldout2: list[dict], new: list[dict], dev: list[dict],
+                    heldout: list[dict]) -> list[dict]:
+    """Held-out-3 labels: the held-out-2 labels with INC-015 relabelled, the six new incidents, then
+    INC-005 and INC-010 relabelled for cases Z01..Z04. The dev and held-out label files are not edited."""
+    labels = [dict(entry) for entry in heldout2]
+    stampede = next(e for e in labels if e["incident_id"] == "INC-015")
+    assert stampede["family"] == "out_of_scope"
+    stampede["family"] = "cache_stampede"
+    stampede["expected_status"] = "diagnosed"
+    stampede["root_cause"] = ("The product catalog cache was flushed by hand and many requests rebuilt the "
+                              "same entry from orders-db at once, until the periodic refresh refilled it.")
+    copies = []
+    for source in (dev, heldout):
+        for entry in source:
+            if entry["incident_id"] in Z_RELABELS:
+                family, root_cause = Z_RELABELS[entry["incident_id"]]
+                assert entry["family"] == "out_of_scope"
+                copies.append({**entry, "family": family, "expected_status": "diagnosed",
+                               "root_cause": root_cause})
+    return [*labels, *new, *copies]
+
+
+def heldout3_suite() -> dict:
+    """The held-out-3 suite: the held-out-2 cases, Y01..Y06 and Z01..Z04 (copies of D05, D10, H09, H10)."""
+    evaluation = ROOT / "evaluation"
+    cases = [dict(c) for c in json.loads((evaluation / "heldout2_suite.json").read_text())["cases"]]
+    cases += [{"id": f"Y{n:02d}", "kind": "diagnosis", "incident_id": f"INC-{n + 15:03d}",
+               "question": "What caused the incident?", "must_pass": False} for n in range(1, 7)]
+    for new_id, source_id, file in Z_SOURCES:
+        source = next(c for c in json.loads((evaluation / file).read_text())["cases"] if c["id"] == source_id)
+        cases.append({**source, "id": new_id})
+    return {"suite_version": "heldout3-1.0", "note": HELDOUT3_NOTE, "cases": cases}
+
+
 def generate() -> dict[Path, bytes]:
     """Return every output file as {path: bytes} without touching disk."""
     files: dict[Path, bytes] = {FIXTURES_DIR / "topology.json": to_json(TOPOLOGY)}
     manifest_entries: list[dict] = []
-    gold_entries: dict[str, list[dict]] = {"dev": [], "heldout": [], "heldout2": []}
-    splits = (("dev", BUILDERS), ("heldout", HELDOUT_BUILDERS), ("heldout2", HELDOUT2_BUILDERS))
+    gold_entries: dict[str, list[dict]] = {"dev": [], "heldout": [], "heldout2": [], "heldout3": []}
+    splits = (("dev", BUILDERS), ("heldout", HELDOUT_BUILDERS), ("heldout2", HELDOUT2_BUILDERS),
+              ("heldout3", HELDOUT3_BUILDERS))
 
     for split, build in [(name, f) for name, builders in splits for f in builders]:
         b, gold = build()
@@ -1117,6 +1510,19 @@ def generate() -> dict[Path, bytes]:
                  "them. Agent tools must never read this directory."),
         "labels": gold_entries["heldout2"],
     })
+    files[GOLD_DIR / "heldout3_labels.json"] = to_json({
+        "manifest_version": MANIFEST_VERSION,
+        "split": "heldout3",
+        "note": ("Held-out labels for agent version v4. INC-012..014 are copied unchanged from "
+                 "heldout2_labels.json. INC-015 has the same incident and evidence, relabelled from out "
+                 "of scope to cache_stampede. INC-016..021 were written on Dec. 20, 2026, before any v4 "
+                 "run. INC-005 and INC-010 are relabelled memory_leak and certificate_expiry for cases "
+                 "Z01..Z04; their labels in dev_labels.json and heldout_labels.json are not changed. "
+                 "Agent tools must never read this directory."),
+        "labels": heldout3_labels(gold_entries["heldout2"], gold_entries["heldout3"],
+                                  gold_entries["dev"], gold_entries["heldout"]),
+    })
+    files[ROOT / "evaluation" / "heldout3_suite.json"] = to_json(heldout3_suite())
     return files
 
 

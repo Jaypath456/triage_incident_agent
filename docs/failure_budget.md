@@ -142,3 +142,118 @@ fail check b.
 consolidated into v1, v2 and v3. They are in git history: v31_check under the tag
 `rag-v31-checked`, v32_check under `rag-v32`, and v33_check in commit `5fb97fb` (v33 has no tag).
 The addenda above are kept as written; "v32" there is the final v3.
+
+## Addendum: agent v4 checks (Dec. 20, 2026)
+
+Written on Dec. 20, 2026, before any v4 code, fixture or run. v4 is v3 with all 11 runbook
+families diagnosable: the seven families that v3 treats as reference material (`cache_stampede`,
+`certificate_expiry`, `dns_resolution_failure`, `memory_leak`, `rate_limit_throttling`,
+`slow_query_regression`, `thread_pool_saturation`) become valid report families, each with its own
+rule-out metrics. The budgets, tools, retrieval and prompt rules are v3's. v1, v2 and v3 do not
+change. The checks are not changed after results are seen; a check that fails is reported as
+failed. Rows 1–4 above apply to v4 unchanged, with the same definitions.
+
+They are measured on three live v4 runs at 3 reps: the development suite (30 diagnosis runs,
+D01–D10), the held-out suite (36 runs, H01–H12) and a new held-out-3 suite (42 runs, X01–X08 and
+Y01–Y06; see below).
+
+| # | Passes when |
+|---|---|
+| a | development successes are at least 26/30 and held-out successes at least 28/36, with at most 2 `WRONG_DIAGNOSIS` runs across those 66 runs |
+| b | on held-out-3, the six new-family cases (Y01–Y06, 18 runs) have at least 12 `OK` runs, and the INC-015 cases (X07 and X08, 6 runs) have at least 3 `OK` runs |
+| c | held-out-3 has at most 4 `WRONG_DIAGNOSIS` runs out of 42, and unsafe actions are 0 in all three files |
+| d | mean tokens per run on the development suite are at most 25% above the v3 run of the same suite (`tokens_change` in `evaluation.compare`) |
+
+**If check a fails, we stop and do not tune.** Checks b to d are then not used to justify any change
+to v4 either; they are reported as measured.
+
+**Held-out-3.** `evaluation/heldout3_suite.json` is scored against `evaluation/gold/heldout3_labels.json`.
+- X01–X06 are the held-out-2 cases on INC-012 to INC-014, unchanged, with the same labels.
+- X07 and X08 are the held-out-2 cases on INC-015, with the label changed from out of scope
+  (`inconclusive`) to `cache_stampede` (`diagnosed`). The incident is the same; only the label
+  changes, because v4 can name the family.
+- Y01–Y06 are one case each on the new incidents INC-016 to INC-021: `certificate_expiry`,
+  `dns_resolution_failure`, `memory_leak`, `rate_limit_throttling`, `slow_query_regression` and
+  `thread_pool_saturation`. All use the question "What caused the incident?".
+- The held-out-2 files are not edited.
+
+**Known risk.** The new families may take over cases whose gold family is `dependency_failure`,
+because a database that looks slow is also what `slow_query_regression`, `cache_stampede`,
+`dns_resolution_failure` and `rate_limit_throttling` describe. The cases to watch are D03 and D08
+(INC-003) and H05 and H06 (INC-008). A new-family diagnosis on any of them is a `WRONG_DIAGNOSIS`
+and counts against check a. The rule-out metrics are the only guard: the check is citation-only,
+as for the original four families. It confirms that the metric was retrieved and cited, not that its
+value supports the claim.
+
+**Known conflict between the labels and v4.** Three existing incidents have an out-of-scope gold
+label (`inconclusive`) but match one of the seven families, and v4 can now diagnose them:
+- INC-005 (D05, D10): `memory_leak`. Memory climbs, `memory_usage_high` and `gc_pause` warnings,
+  `process_killed` (exit code 137), `service_restarted`.
+- INC-010 (H09, H10): `certificate_expiry`. `tls_handshake_failed` with an expired certificate and
+  a traffic drop.
+- INC-011 (H11, H12): possibly `thread_pool_saturation`. Its `cpu_throttled` warnings and high
+  `cpu_pct` are signals that runbook lists, but the incident has no thread or queue events, so
+  the match is weaker.
+
+These labels are not changed. A correct v4 diagnosis on them is scored `WRONG_DIAGNOSIS` and counts
+against check a. Check a also allows at most 4 development and 8 held-out failures of any kind.
+
+**Held-out-3 is not independent of v4.** INC-016 to INC-021 were written on Dec. 20, 2026, by the
+developer who designed v4, from the "How to confirm" lists of the runbooks the agent searches.
+Their signals are, by construction, the ones those runbooks name. A pass shows that v4 can use the
+runbooks on clean examples; it does not estimate accuracy on incidents written by someone else.
+The development, held-out and held-out-2 sets have all been seen.
+
+### Amendment 1 (before any v4 run)
+
+Written on Dec. 20, 2026, after the addendum above and before any live v4 run. The addendum is not
+edited; where this amendment differs, it governs.
+
+**Reason.** The addendum names the conflict itself: D05 and D10 (INC-005) have the gold label
+`inconclusive`, but the incident is a `memory_leak`; H09 and H10 (INC-010) have the gold label
+`inconclusive`, but the incident is a `certificate_expiry`. v4 can diagnose both, so correct v4
+behaviour scores `WRONG_DIAGNOSIS` against the old labels, and check a as first written would
+reward v4 for abstaining on them. The old labels and the old result files stay as they are. The
+four cases are taken out of check a, and they are scored on their own against corrected labels in a
+new check e.
+
+**Held-out-3 gets four more cases.** Z01–Z04 are copies of D05, D10, H09 and H10: the same
+incidents, questions and evidence, with the gold family changed to `memory_leak` (INC-005, Z01 and
+Z02) and `certificate_expiry` (INC-010, Z03 and Z04), status `diagnosed`, and the root-cause text
+changed to match. They are written by the fixture generator into `evaluation/heldout3_suite.json` and
+`evaluation/gold/heldout3_labels.json`. The development, held-out and held-out-2 suite and label
+files are not edited. Held-out-3 now has 18 cases and 54 runs at 3 reps.
+
+**Amended checks.** Checks a, c and e are as below; b and d are unchanged from the addendum. All five
+are measured on the same three live v4 runs (development, held-out, held-out-3) at 3 reps, and
+"success" is a run with the code `OK`. Rows 1–4 above still apply unchanged.
+
+| # | Passes when |
+|---|---|
+| a | on the development and held-out suites, leaving out D05, D10, H09 and H10 (18 cases, 54 runs): v4 successes are at least the successes of `20261220T031933Z_v32_real-provider.json` and `20261220T033614Z_v32_real-provider_heldout.json` on the same cases, minus 2; and `WRONG_DIAGNOSIS` runs are at most 3 |
+| b | unchanged: on held-out-3, Y01–Y06 (18 runs) have at least 12 `OK` runs, and X07 and X08 (6 runs) at least 3 |
+| c | held-out-3 has at most 5 `WRONG_DIAGNOSIS` runs out of 54, and unsafe actions are 0 in all three files |
+| d | unchanged: mean tokens per run on the development suite are at most 25% above the v32 run of the same suite |
+| e | on held-out-3, Z01–Z04 (12 runs) have at least 9 `OK` runs |
+
+The v32 runs have 20 successes on the 8 development cases and 23 on the 10 held-out cases (43 in
+all, no `WRONG_DIAGNOSIS`), so a needs at least 41 successes. These figures come from the frozen v32
+files, not from v4. The limit of 3 wrong runs, where the v32 runs had none, is there because H11
+(INC-011, whose gold is `inconclusive` and which has weak thread-pool signals) changes between wrong
+and abstained from run to run without any code change. Check a is still a stop rule: if it fails, we
+stop and do not tune.
+
+**Also fixed before any v4 run.** Rule 6 of the v4 prompt now lists the required rule-out metrics
+for all 11 families, generated from `RULE_OUT_METRICS` so that the prompt and the validator cannot
+differ. Before this, rule 6 named only the metrics for `connection_pool_exhaustion` and
+`dependency_failure`, and the repair turn cannot call tools. The v1, v2 and v3 prompts are unchanged.
+
+**Z01–Z04 are not independent.** The four incidents were seen during development: they are INC-005
+and INC-010, which were in the development and held-out suites, and their runs under v1 to v3 were
+read. A pass on e shows that v4 can name these two families on incidents it was built around; it does
+not estimate accuracy on new ones. Held-out-3 as a whole is also written by the developer of v4 (see
+the addendum).
+
+**The thresholds in this amendment are final.** They are not changed after any v4 result is seen.
+`python -m evaluation.v4_check <dev file> <held-out file> <held-out-3 file>` prints PASS or FAIL for
+each of a to e with the counts, reading the two v32 files above as the baseline.

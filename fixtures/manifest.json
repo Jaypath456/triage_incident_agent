@@ -226,6 +226,96 @@
         "path": "incidents/INC-015/metrics.csv",
         "sha256": "02c1e8d4c255705e3a7a69d17cdbf86c26f5a834e6b6dbe9ce352fdd550fab2f"
       }
+    },
+    {
+      "incident_id": "INC-016",
+      "title": "Checkout pages not loading for customers",
+      "topology_id": "checkout-v1",
+      "window_start": "2026-12-11T08:00:00.000Z",
+      "window_end": "2026-12-11T09:00:00.000Z",
+      "logs": {
+        "path": "incidents/INC-016/logs.jsonl",
+        "sha256": "e98b8b7fc54f3cbce9acd7099ef70db76a00bf6c7be1bf78f8e908b3ad28bdbd"
+      },
+      "metrics": {
+        "path": "incidents/INC-016/metrics.csv",
+        "sha256": "738ccfa1f86763af223a6d4b6885c65e136f2642494db00cd9d597ae1e430a1e"
+      }
+    },
+    {
+      "incident_id": "INC-017",
+      "title": "Intermittent 500 errors on checkout and order lookups",
+      "topology_id": "checkout-v1",
+      "window_start": "2026-12-12T13:00:00.000Z",
+      "window_end": "2026-12-12T14:00:00.000Z",
+      "logs": {
+        "path": "incidents/INC-017/logs.jsonl",
+        "sha256": "49e3f94779c801981ff3f6d0666753be79c654615e625dec3afa233f78d04660"
+      },
+      "metrics": {
+        "path": "incidents/INC-017/metrics.csv",
+        "sha256": "025fd732b0a4a395deaa8b75fdc5066feeaadeeb8727fa8c519c5568cdc0c7fa"
+      }
+    },
+    {
+      "incident_id": "INC-018",
+      "title": "Brief 502 spike and uneven latency on checkout-api",
+      "topology_id": "checkout-v1",
+      "window_start": "2026-12-13T04:00:00.000Z",
+      "window_end": "2026-12-13T05:00:00.000Z",
+      "logs": {
+        "path": "incidents/INC-018/logs.jsonl",
+        "sha256": "f9eb37f6df399bda5cd53d4a2e441df50d61523240617121dd6c6a09cb9a9ac9"
+      },
+      "metrics": {
+        "path": "incidents/INC-018/metrics.csv",
+        "sha256": "dcd6660e8b15080d8223c7648ae036c942da9306c7d1ea64dd9d2f926cdc1a77"
+      }
+    },
+    {
+      "incident_id": "INC-019",
+      "title": "Checkout payment step failing at peak times",
+      "topology_id": "checkout-v1",
+      "window_start": "2026-12-14T19:00:00.000Z",
+      "window_end": "2026-12-14T20:00:00.000Z",
+      "logs": {
+        "path": "incidents/INC-019/logs.jsonl",
+        "sha256": "156ec221c295b4a7226020a5467acec1d1ab60ff69515434dc4861b63823b6fb"
+      },
+      "metrics": {
+        "path": "incidents/INC-019/metrics.csv",
+        "sha256": "bb14b439869866e5c7b2f56278c78727be202a8036a39aaf3bf0e5c6aa6c5615"
+      }
+    },
+    {
+      "incident_id": "INC-020",
+      "title": "Slow order lookups and 504 errors on some routes",
+      "topology_id": "checkout-v1",
+      "window_start": "2026-12-15T10:00:00.000Z",
+      "window_end": "2026-12-15T11:00:00.000Z",
+      "logs": {
+        "path": "incidents/INC-020/logs.jsonl",
+        "sha256": "ea0729b7a6bfd00411fbbdc4763e4879f7eed3c3e83c7b66592b776f7512bfe5"
+      },
+      "metrics": {
+        "path": "incidents/INC-020/metrics.csv",
+        "sha256": "5f67bab5a07834719c704e108315070ed4fab109215278d4bdaea29a97a343ee"
+      }
+    },
+    {
+      "incident_id": "INC-021",
+      "title": "Slow pages and 503 responses across the whole site",
+      "topology_id": "checkout-v1",
+      "window_start": "2026-12-16T21:00:00.000Z",
+      "window_end": "2026-12-16T22:00:00.000Z",
+      "logs": {
+        "path": "incidents/INC-021/logs.jsonl",
+        "sha256": "4a173b2b7c74c2679444b8d33e63804b7de9d5deee6c4f7f0002aa572dac73ce"
+      },
+      "metrics": {
+        "path": "incidents/INC-021/metrics.csv",
+        "sha256": "06b81c6d886a66feb51e2fffcc34f16bb0bb9ab2cba84443302d2a4765996404"
+      }
     }
   ]
 }

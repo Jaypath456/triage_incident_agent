@@ -11,6 +11,7 @@ from pydantic import TypeAdapter, ValidationError
 from triage.config import (
     MAX_LOG_RESULTS,
     MAX_MESSAGE_CHARS,
+    V4_FAMILIES,
     AgentBudget,
     Settings,
     get_budget,
@@ -18,11 +19,18 @@ from triage.config import (
 )
 from triage.errors import ConfigError, SchemaError, TransientLLMError
 from triage.fixtures_store import load_topology
-from triage.schemas import Family, FinalReportAction, ModelAction, ToolCallAction
+from triage.schemas import Family, FinalReportAction, ModelAction, ModelActionV4, ToolCallAction
 from triage.tools import tool_catalog
 from triage.tools.search_logs import CHANGE_QUERY, ERROR_QUERY
+from triage.validator import RULE_OUT_METRICS
 
 _ACTION_ADAPTER: TypeAdapter[ToolCallAction | FinalReportAction] = TypeAdapter(ModelAction)
+_ACTION_ADAPTER_V4: TypeAdapter[ToolCallAction | FinalReportAction] = TypeAdapter(ModelActionV4)
+
+
+def _adapter(budget: AgentBudget | None) -> TypeAdapter[ToolCallAction | FinalReportAction]:
+    """The action schema for a version: v4 allows the 11 families, every other version the original four."""
+    return _ACTION_ADAPTER_V4 if budget is not None and budget.families == V4_FAMILIES else _ACTION_ADAPTER
 
 FAMILY_LINES = {
     "connection_pool_exhaustion": "the app's DB connection pool is saturated (active at max, long pool "
@@ -36,10 +44,36 @@ FAMILY_LINES = {
 }
 
 
+# v4: the lines for the families v1 to v3 treat as reference material, in the order of V4_FAMILIES.
+NEW_FAMILY_LINES = {
+    "cache_stampede": "a cached item expired or was flushed and many requests rebuild the same data from "
+                      "orders-db at once, with flat traffic.",
+    "certificate_expiry": "the TLS certificate at edge-lb expired; clients fail the handshake and traffic "
+                          "to checkout-api drops while the app and database stay healthy.",
+    "dns_resolution_failure": "a host name (such as orders-db) cannot be resolved; calls fail at once, "
+                              "and the database itself shows nothing slow.",
+    "memory_leak": "process memory climbs steadily over many minutes, with growing GC pauses, until a "
+                   "worker is killed (exit code 137) and restarted.",
+    "rate_limit_throttling": "an outside service answers 429 (too many requests) when call volume goes "
+                             "over its quota, while the database stays fast.",
+    "slow_query_regression": "one query shape turns slow after a plan change, while the database host "
+                             "and the rest of its statements stay normal.",
+    "thread_pool_saturation": "all request worker threads are busy and requests queue, with connections "
+                              "still free and no pool timeouts.",
+}
+
+
 # v3: said next to the family list, and again when a report names some other family.
 REFERENCE_FAMILY_RULE = ("A runbook whose family is not in this list is reference material. If it fits best, "
                          "report status inconclusive with family none.")
 FAMILY_REPAIR_ERROR = f"report.family must be one of: {', '.join(get_args(Family))}. {REFERENCE_FAMILY_RULE}"
+# v4: the same message with all 11 families and no reference-only rule.
+FAMILY_REPAIR_ERROR_V4 = f"report.family must be one of: {', '.join(V4_FAMILIES)}."
+
+
+def family_repair_error(budget: AgentBudget) -> str:
+    """Fixed text for the repair message after a bad family value (never the model's value)."""
+    return FAMILY_REPAIR_ERROR_V4 if budget.families == V4_FAMILIES else FAMILY_REPAIR_ERROR
 
 
 # --------------------------------------------------------------------------- #
@@ -137,8 +171,9 @@ def _summarise(exc: ValidationError) -> str:
     return "; ".join(parts)
 
 
-def parse_action(raw: str) -> ToolCallAction | FinalReportAction:
+def parse_action(raw: str, budget: AgentBudget | None = None) -> ToolCallAction | FinalReportAction:
     """Parse model text into a ModelAction (ToolCallAction | FinalReportAction).
+    `budget` picks the family values a report may use (v4: 11; otherwise the original four).
 
     Accepts a bare JSON object, a ```json fenced block, or prose with exactly one
     top-level JSON object. Raises SchemaError with an actionable message otherwise.
@@ -149,17 +184,17 @@ def parse_action(raw: str) -> ToolCallAction | FinalReportAction:
     if len(objects) > 1:
         raise SchemaError(f"found {len(objects)} JSON objects; reply with exactly one JSON action")
     try:
-        return _ACTION_ADAPTER.validate_python(objects[0])
+        return _adapter(budget).validate_python(objects[0])
     except ValidationError as exc:
         msg = ('action must have "type": "tool_call" (with "tool" and "args") or "final_report" '
                f'(with "report"): {_summarise(exc)}')
         raise SchemaError(msg[:MAX_MESSAGE_CHARS * 2]) from None
 
 
-def family_is_invalid(action: dict[str, Any]) -> bool:
+def family_is_invalid(action: dict[str, Any], budget: AgentBudget | None = None) -> bool:
     """Whether a final_report object fails the schema at report.family."""
     try:
-        _ACTION_ADAPTER.validate_python(action)
+        _adapter(budget).validate_python(action)
     except ValidationError as exc:
         return any(err["loc"][-2:] == ("report", "family") for err in exc.errors())
     return False
@@ -236,13 +271,40 @@ def _log_rule(budget: AgentBudget) -> str:
    that there was no incident."""
 
 
+_RULE_OUT_RULE = """6. Rule-out evidence. Before diagnosing connection_pool_exhaustion, retrieve and cite
+   db_query_latency_p95_ms (it shows the database is healthy). Before diagnosing
+   dependency_failure, retrieve and cite both db_query_latency_p95_ms and db_pool_active
+   (the pool is not saturated). Use metrics to separate look-alike families."""
+
+
+def _rule_out_rule(budget: AgentBudget) -> str:
+    """Rule 6. v1 to v3 keep their wording for the original four families; v4 lists the metrics a
+    diagnosis must cite for every family, taken from RULE_OUT_METRICS so the prompt and the
+    validator cannot differ."""
+    if budget.families != V4_FAMILIES:
+        return _RULE_OUT_RULE
+    lines = []
+    for family in budget.families:
+        if family == "none":
+            continue
+        needed = RULE_OUT_METRICS.get(family, ())
+        lines.append(f"   - {family}: " + ("; ".join(f"{metric} ({why})" for metric, why in needed)
+                                            or "no metric required"))
+    return ("6. Rule-out evidence. Before diagnosing a family, retrieve and cite every metric listed for\n"
+            "   it here; a report without them is rejected, and the repair turn cannot call tools.\n"
+            + "\n".join(lines) + "\n   Use metrics to separate look-alike families.")
+
+
 RUNBOOK_BEFORE_DIAGNOSIS_LINE = "Search the runbooks (search_runbooks) before you report a diagnosis."
 
 
 def build_system_prompt(budget: AgentBudget | None = None) -> str:
     """System prompt: role, topology, families, tools, action format and rules."""
     budget = budget or get_budget()
-    families = "\n".join(f"- {name}: {line}" for name, line in FAMILY_LINES.items())
+    lines = FAMILY_LINES
+    if budget.families == V4_FAMILIES:
+        lines = {name: FAMILY_LINES.get(name) or NEW_FAMILY_LINES[name] for name in budget.families}
+    families = "\n".join(f"- {name}: {line}" for name, line in lines.items())
     if budget.reference_family_rule:
         families += f"\n{REFERENCE_FAMILY_RULE}"
     tools = "\n\n".join(
@@ -283,10 +345,7 @@ or, when done, a final report (placeholders in <> must be replaced):
    and a cited runbook's family must equal the report family.
 {_log_rule(budget)}
 5. Before the final report, call search_runbooks once with your leading hypothesis.
-6. Rule-out evidence. Before diagnosing connection_pool_exhaustion, retrieve and cite
-   db_query_latency_p95_ms (it shows the database is healthy). Before diagnosing
-   dependency_failure, retrieve and cite both db_query_latency_p95_ms and db_pool_active
-   (the pool is not saturated). Use metrics to separate look-alike families.
+{_rule_out_rule(budget)}
 7. Every sentence in summary, root_cause and timeline must be backed by a cited evidence item.
    Do not mention traffic surges, restarts, deploys or timestamps that are not in cited
    evidence. Timeline entries must use real timestamps from cited items.

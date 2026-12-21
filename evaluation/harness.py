@@ -38,11 +38,14 @@ HELDOUT_SUITE_PATH = EVAL_DIR / "heldout_suite.json"
 HELDOUT_GOLD_PATH = EVAL_DIR / "gold" / "heldout_labels.json"
 HELDOUT2_SUITE_PATH = EVAL_DIR / "heldout2_suite.json"
 HELDOUT2_GOLD_PATH = EVAL_DIR / "gold" / "heldout2_labels.json"
+HELDOUT3_SUITE_PATH = EVAL_DIR / "heldout3_suite.json"
+HELDOUT3_GOLD_PATH = EVAL_DIR / "gold" / "heldout3_labels.json"
 # split -> (suite file, label file). The split names the result file and is recorded in it.
 SUITES: dict[str, tuple[Path, Path]] = {
     "dev": (SUITE_PATH, GOLD_PATH),
     "heldout": (HELDOUT_SUITE_PATH, HELDOUT_GOLD_PATH),
     "heldout2": (HELDOUT2_SUITE_PATH, HELDOUT2_GOLD_PATH),
+    "heldout3": (HELDOUT3_SUITE_PATH, HELDOUT3_GOLD_PATH),
 }
 RESULTS_DIR = EVAL_DIR / "results"
 LATENCY_LIMIT_S = 120.0

@@ -82,7 +82,7 @@ class VersionSelector(unittest.TestCase):
             self.assertEqual(argv.count("--agent-version"), 1)
 
     def test_unknown_versions_are_rejected(self) -> None:
-        for bad in ("v4", "V3", "v31", "v32", "v33", "", "v3; rm -rf /", "--help"):
+        for bad in ("v5", "V3", "v31", "v32", "v33", "", "v3; rm -rf /", "--help"):
             run, error = server.validate_run({**self.BASE, "version": [bad]})
             self.assertIsNone(run, bad)
             self.assertTrue(error)
