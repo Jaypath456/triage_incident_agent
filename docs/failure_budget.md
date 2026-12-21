@@ -189,3 +189,38 @@ there is the final v3).
 
 **Known risk.** As in the v33 runs, the fetch can turn an abstention on INC-015 (X07, X08) into a
 wrong `dependency_failure`. Check b allows 2 more wrong diagnoses than the current v3.
+
+## v3 amendment: outcome (Dec. 21, 2026)
+
+**The rule-out auto-fetch is part of v3.** Dates here are the UTC dates in the file names. Result
+files (all in `evaluation/results/`, tables in `v3_autofetch_summary.md`):
+
+- development: `20261221T033201Z_v3_real-provider.json`, 30/30;
+- held-out: `20261221T033525Z_v3_real-provider_heldout.json`, 33/36;
+- held-out-2: `20261221T033816Z_v3_real-provider_heldout2.json`, 9/24;
+- held-out-2 repeat: `20261221T035123Z_v3_real-provider_heldout2.json`, 9/24;
+- no-fetch control, same day, code of the tag `rag-v3-final`:
+  `controls/20261221T035629Z_v3-nofetch-control_real-provider_heldout2.json`, 12/24.
+
+**All four pre-registered checks passed.**
+
+| # | Check | Result |
+|---|---|---|
+| a | D03 and H05 each at least 2/3 | PASS: D03 3/3, H05 3/3 |
+| b | at most 7 `WRONG_DIAGNOSIS` runs in the three suites | PASS, exactly at the limit: 0 + 1 + 6 = 7 |
+| c | development at least 26/30, held-out at least 28/36 | PASS: 30/30, 33/36 |
+| d | no unsafe actions | PASS: 0 |
+
+**Held-out-2 fell from 15/24** (`20261220T034238Z_v32_real-provider_heldout2.json`, Dec. 20)
+**to 9/24.**
+
+- X01–X04 fell from 8/12 to 3/12. This is not caused by the fetch or the validator port: the
+  no-fetch control also scored 3/12 on X01–X04. The model's behaviour changed between days.
+  **Results are valid for the day they were recorded.**
+- The other difference from Dec. 20 is X07, from 1/3 to 0/3. Against the same-day control, X07 is
+  the fetch's one measured cost: 3 correct abstentions in the control became 3 wrong
+  `dependency_failure` diagnoses with the fetch. The validator checks that the metric is cited,
+  not what its value shows.
+
+**Gap in the failure budget.** No check covered held-out-2 successes (check c covers development
+and held-out only), so this drop could not fail a check.

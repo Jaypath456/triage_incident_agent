@@ -148,7 +148,10 @@ Differences from the midterm plan (section 7):
 
 v3 (default): 10 model / 8 tool calls, schedule enforced in code, with `search_logs` (optional
 `service` filter), hybrid runbook ranking, argument refusals that name the field, and prompt rules
-for runbook searches and report families (results: `evaluation/results/rag_summary.md`, section 8).
+for runbook searches and report families. v3 also fetches a missing rule-out metric once before the
+repair turn when that is the only reason a draft was rejected; the fetch does not count toward the 8
+tool calls (results: `evaluation/results/v3_autofetch_summary.md`; earlier stages:
+`evaluation/results/rag_summary.md`, section 8).
 v2 (`--agent-version v2`) has the same limits without those. v1 (`--agent-version v1`): 6 / 7,
 deadline only in the prompt.
 
@@ -160,19 +163,21 @@ deadline only in the prompt.
 | 2 | `v31` | `rag-v31-checked` | `20261220T025442Z_v31_real-provider.json` (development only) | 22/30 |
 | 3 | `v32` | `rag-v32` | `20261220T031933Z_v32_real-provider.json`, `20261220T033614Z_v32_real-provider_heldout.json`, `20261220T034238Z_v32_real-provider_heldout2.json` | 26/30, 28/36, 15/24 |
 | 4 | `v33` | none (code in commit `2737e01`, runs and check script in `5fb97fb`) | `20261220T232926Z_v33_real-provider.json`, `20261220T233528Z_v33_real-provider_heldout.json`, `20261220T233905Z_v33_real-provider_heldout2.json` | 29/30, 32/36, 13/24 |
+| Final v3 | `v3` (2026-12-21) | none | `20261221T033201Z_v3_real-provider.json`, `20261221T033525Z_v3_real-provider_heldout.json`, `20261221T033816Z_v3_real-provider_heldout2.json`, repeat `20261221T035123Z_v3_real-provider_heldout2.json` | 30/30, 33/36, 9/24 (both held-out-2 runs) |
 
 Stage 1 is the first v3 (`search_logs`, hybrid runbook ranking, prompt rule 4). Stage 2 adds named
-argument refusals and the runbook-search line. **Stage 3 is the final v3:** stage 2 plus the
-`service` filter on `search_logs` and the report-family rule. Stage 4 adds an automatic fetch of a
-missing rule-out metric before the repair turn; it was tested, not adopted, and its code was
-removed. **Result files named `v3`, `v31`, `v32` and `v33` predate the consolidation. The final v3
-equals the file labelled `v32`.** Only `v1`, `v2` and `v3` can be run now; `compare.py`,
-`gate.py` and the harness summary still read the version string stored in the old files.
+argument refusals and the runbook-search line. Stage 3 adds the `service` filter on `search_logs`
+and the report-family rule. Stage 4 adds an automatic fetch of a missing rule-out metric before
+the repair turn. **The final v3 is stage 3 plus the stage 4 auto-fetch.** Its result files are the
+`v3` files of 2026-12-21 (UTC); see `evaluation/results/v3_autofetch_summary.md`. The `v3` files
+of 2026-12-20 are stage 1, and the `v31`, `v32` and `v33` files predate the consolidation. Only
+`v1`, `v2` and `v3` can be run now; `compare.py`, `gate.py` and the harness summary still read the
+version string stored in the old files.
 
-Final v3 (file label `v32`) against v2, with `evaluation/gate.py` (the v2 file of the same suite
+Stage 3 (file label `v32`) against v2, with `evaluation/gate.py` (the v2 file of the same suite
 as baseline):
 
-| Suite | v2 correct | v3 correct | Gate | Mean score | Mean tokens per run |
+| Suite | v2 correct | stage 3 correct | Gate | Mean score | Mean tokens per run |
 |---|---|---|---|---|---|
 | Development (D01–D10) | 77% | 87% | WARN: D03 3/3 → 0/3 | 0.870 → 0.926 | −42% |
 | Held-out (H01–H12) | 89% | 78% | WARN: mean −0.111, H05 3/3 → 0/3 | 0.889 → 0.778 | −40% |
@@ -182,16 +187,28 @@ as baseline):
 3 against 2. Checks a (D03 and H05 3/3 each), c (29/30, 32/36) and d (unsafe action 0) passed. The
 automatic fetch fired in 10 of 104 runs: 8 ended correct, 2 wrong (X07 reps 1 and 2, which fetched
 `db_pool_active` and kept `dependency_failure`). The H11 regression happened without the fetch
-firing, so it is run-to-run variance. X07 rep 1 is the one real flip: v32 abstained there, v33
-fetched the metric and kept the wrong family.
+firing (the model queried `db_pool_active` itself), so it is run-to-run variance. X07 rep 1 is the
+one real flip: v32 abstained there, v33 fetched the metric and kept the wrong family. v33 was not
+adopted then.
+
+**The decision was reversed and the auto-fetch is now part of v3.** It was rerun against checks
+fixed before the rerun (`docs/failure_budget.md`, "v3 amendment"), and all four passed: D03 and
+H05 3/3 each; 7 wrong diagnoses in the three suites, exactly the limit; development 30/30 and
+held-out 33/36; no unsafe actions. Held-out-2 was 9/24 in two runs, against 15/24 for stage 3 a
+day earlier; a same-day control without the fetch scored 12/24
+(`evaluation/results/v3_autofetch_summary.md`).
 
 Limitations:
 
 - **Temperature-0 runs still vary.** H11 was correct in the v32 runs and wrong in all three v33
   runs, with the auto-fetch not involved.
 - **3 repetitions per case cannot separate a one-run effect from noise.**
-- **D03 and H05 abstain under v3.** The model reaches `dependency_failure` without querying
-  `db_pool_active`, the validator rejects it, and the repair turn cannot call tools.
+- **D03 and H05 abstained in stage 3**, where the repair turn could not get the missing
+  `db_pool_active`. With the auto-fetch each was correct in 3 of 3 runs on Dec. 21.
+- The auto-fetch can turn an abstention into a wrong `dependency_failure` (X07), because the
+  validator checks that the rule-out metric is cited, not what its value shows.
+- Results depend on the day they were recorded: X01–X04 went from 8/12 to 3/12 between Dec. 20 and
+  Dec. 21, with and without the auto-fetch.
 
 v1 and v2 measured on the same 10 diagnosis cases: correct diagnosis
 47% → 83%, no answer 30% → 0% (`evaluation/results/`, see the README's Evaluation section).
